@@ -106,7 +106,7 @@ const setKids = () => click(/🧒 Uit/);
 // =====================================================================================
 test("A1 versie en data-aantallen", "controle", () => {
   const { T } = fresh();
-  eq(T.APP_VERSIE, "ontwikkel · v10.7", "APP_VERSIE");
+  eq(T.APP_VERSIE, "ontwikkel · v10.8", "APP_VERSIE");
   eq(T.ALL_QUIZ_QUESTIONS.length, 174, "aantal quizvragen (147 + 27 nieuwe)");
   const per = { 1: 0, 2: 0, 3: 0 };
   T.ALL_QUIZ_QUESTIONS.forEach((q) => { per[q.niveau] = (per[q.niveau] || 0) + 1; });
@@ -224,7 +224,7 @@ test("B3 giftigheid en voorlezen-tekst", "controle", () => {
 // =====================================================================================
 test("C1 startscherm", "controle", () => {
   const { App } = fresh(); mount(App);
-  ok(hasText("v: ontwikkel · v10.7"), "versienummer onder de titel");
+  ok(hasText("v: ontwikkel · v10.8"), "versienummer onder de titel");
   for (const l of ["Scan Plant (Camera)", "Scan Dier (Camera)", "Upload Plant", "Upload Dier", "Geschiedenis (0)", "Instellingen"]) ok(hasText(l), "knop: " + l);
   ok(!hasText("Natuur Safari") && !hasText("Natuur Quiz"), "safari/quiz verborgen zonder kindermodus");
   const bar = btn("Instellingen").parentElement;
@@ -278,7 +278,7 @@ test("C4 voorlezen, tempo en stem (telefoon zonder Nederlandse stemmen)", "contr
   eq(speech.spoken[0].rate, 0.9, "tempo normaal 0,9");
   click("Stem 1/2");
   ok(hasText("Stem 2/2"), "stem wisselt naar 2/2");
-  ok(hasText("Versie: ontwikkel · v10.7"), "stem-uitleg toont versie");
+  ok(hasText("Versie: ontwikkel · v10.8"), "stem-uitleg toont versie");
   eq(speech.spoken[speech.spoken.length - 1].lang, "nl-NL", "tweede stem = nl-NL");
   click("🐇 Normaal");
   ok(hasText("🐢 Traag"), "tempo wisselt naar traag");
@@ -798,6 +798,19 @@ test("F2 sleutel-hulp en privacykaart in Instellingen", "controle", async () => 
   click("Test mijn sleutel");
   await waitText("lijkt niet te kloppen");
   ok(hasText("❌"), "fout wordt getoond");
+});
+
+test("F3 welkomkaart bij eerste start", "controle", async () => {
+  { const { App } = fresh(); setKeys({}); mount(App);
+    ok(hasText("Welkom bij NatuurScanner"), "zonder sleutels: welkomkaart zichtbaar");
+    ok(hasText("🌿 NatuurScanner") && !hasText("PlantScanner"), "titel is NatuurScanner");
+    click("Sleutel invullen");
+    await waitText("PIN");
+    ok(!hasText("Welkom bij NatuurScanner"), "knop opent het PIN-scherm"); }
+  { const { App } = fresh(); setKeys({ gemini: "TEST-G" }); mount(App);
+    ok(!hasText("Welkom bij NatuurScanner"), "met Gemini-sleutel: geen welkomkaart"); }
+  { const { App } = fresh(); setKeys({ plantNet: "TEST-N" }); mount(App);
+    ok(!hasText("Welkom bij NatuurScanner"), "met PlantNet-sleutel: geen welkomkaart"); }
 });
 
 test("F1 sleutels standaard verborgen", "controle", async () => {
@@ -1532,7 +1545,7 @@ test("J6 diagnose-logboek en export", "scan", async () => {
   for (let i = 0; i < 250; i++) T.logDiag({ type: "plant", naam: "n" + i });
   const l = T.loadDiag();
   ok(l.length === 200 && l[0].naam === "n249", "logboek bewaart de laatste 200, nieuwste eerst");
-  ok(l[0].v === "ontwikkel · v10.7" && typeof l[0].t === "string", "elk item heeft versie en tijd");
+  ok(l[0].v === "ontwikkel · v10.8" && typeof l[0].t === "string", "elk item heeft versie en tijd");
   const r = fresh(); setKeys({ gemini: "GEHEIM-SLEUTEL-123" }); mount(r.App);
   global.__net.handler = () => gemOk(PLANT);
   uploadFile(0); await waitText("Madeliefje"); click("Terug");
@@ -1556,7 +1569,7 @@ test("J6 diagnose-logboek en export", "scan", async () => {
   ok(/^natuurscanner-diagnose-\d{4}-\d{2}-\d{2}\.json$/.test(global.__downloads[0].download), "bestandsnaam: " + global.__downloads[0].download);
   const tekst = await new Promise((res) => { const fr = new window.FileReader(); fr.onload = () => res(fr.result); fr.readAsText(global.__lastBlob); });
   const d = JSON.parse(tekst);
-  ok(d.app === "NatuurScanner" && d.soort === "diagnose-export" && d.versie === "ontwikkel · v10.7" && Array.isArray(d.logboek) && d.logboek.length === 3 && d.statistieken, "export bevat app, versie, logboek en statistieken");
+  ok(d.app === "NatuurScanner" && d.soort === "diagnose-export" && d.versie === "ontwikkel · v10.8" && Array.isArray(d.logboek) && d.logboek.length === 3 && d.statistieken, "export bevat app, versie, logboek en statistieken");
   ok(!tekst.includes("data:image") && !tekst.includes("GEHEIM-SLEUTEL-123"), "export bevat geen foto's en geen sleutels");
   ok(hasText("Diagnose-export gemaakt (3 scans"), "bevestiging getoond");
   click("Logboek wissen"); ok(hasText("Logboek: 0 scans") && hasText("Logboek gewist"), "logboek wissen werkt");

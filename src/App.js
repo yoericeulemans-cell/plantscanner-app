@@ -413,7 +413,7 @@ function nlVoices() {
     return (window.speechSynthesis.getVoices() || []).filter((v) => voiceScore(v) > -900).sort((a, b) => voiceScore(b) - voiceScore(a) || String(a.name).localeCompare(String(b.name)));
   } catch (e) { return []; }
 }
-const APP_VERSIE = "ontwikkel · v10.7";
+const APP_VERSIE = "ontwikkel · v10.8";
 // Alle keuzes voor de stem: de Nederlandse stemmen van het toestel + 2 "systeemstemmen" (de app dwingt dan geen stem af,
 // het toestel kiest zelf de standaardstem voor nl-BE of nl-NL).
 function stemOpties() {
@@ -2321,9 +2321,16 @@ function AppInner() {
             </div>
           )}
 
-          <div style={t.title}>{kidsMode ? "🌿 NatuurScanner" : "🌿 PlantScanner"}</div>
+          <div style={t.title}>{"🌿 NatuurScanner"}</div>
           <div style={t.subtitle}>{kidsMode ? "Ontdek en leer over de natuur!" : "Identificeer planten en dieren."}</div>
           <div style={{ textAlign: "center", fontSize: 11, opacity: 0.45, marginTop: -6, marginBottom: 8 }}>v: {APP_VERSIE}</div>
+          {!kidsMode && !String(keys.gemini || "").trim() && !String(keys.plantNet || "").trim() && !String(keys.plantId || "").trim() && (
+            <div data-testid="eerste-start" style={{ background: "rgba(46, 204, 113, 0.15)", border: "1px solid rgba(46, 204, 113, 0.5)", borderRadius: 16, padding: 14, margin: "0 0 14px", textAlign: "center", fontSize: 14, lineHeight: 1.5 }}>
+              <div style={{ fontWeight: 800, marginBottom: 4 }}>👋 Welkom bij NatuurScanner!</div>
+              <div>Om te scannen heb je eerst een gratis sleutel nodig. Dat duurt ongeveer 3 minuten.</div>
+              <button style={{ ...t.iconBtn, marginTop: 10 }} onClick={() => { setPinInput(""); setPinError(""); setScreen(settingsUnlocked ? "keys" : "pinGate"); }}>🧭 Sleutel invullen</button>
+            </div>
+          )}
           <div style={{ textAlign: "center", fontSize: 11, opacity: 0.7, marginBottom: 10 }}>
             Plantherkenning via de Pl@ntNet-API · my.plantnet.org
             <div><img src="https://my.plantnet.org/images/powered-by-plantnet-light.png" alt="Powered by Pl@ntNet" style={{ height: 26, background: "#fff", borderRadius: 8, padding: "2px 8px", marginTop: 4 }} onError={(ev) => { ev.currentTarget.style.display = "none"; }} /></div>
