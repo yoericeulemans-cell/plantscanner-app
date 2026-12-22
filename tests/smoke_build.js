@@ -4,7 +4,8 @@ const { JSDOM, VirtualConsole } = require("jsdom");
 const BUILD = process.argv[2];
 const mime = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css", ".json": "application/json", ".map": "application/json" };
 const server = http.createServer((req, res) => {
-  let p = path.join(BUILD, decodeURIComponent(req.url.split("?")[0])); if (p.endsWith("/")) p += "index.html";
+  let p = path.join(BUILD, decodeURIComponent(req.url.split("?")[0]));
+  if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, "index.html");
   if (!fs.existsSync(p)) { p = path.join(BUILD, "index.html"); }
   res.writeHead(200, { "Content-Type": mime[path.extname(p)] || "text/plain" }); res.end(fs.readFileSync(p));
 });
