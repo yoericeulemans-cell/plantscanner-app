@@ -43,7 +43,7 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./build
-          exclude_assets: "ontwikkel"
+          keep_files: true
 
       - name: Publiceer ontwikkeling (ontwikkel -> /ontwikkel/)
         if: github.ref == 'refs/heads/ontwikkel'
