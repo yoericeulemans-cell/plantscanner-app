@@ -1,0 +1,54 @@
+name: Deploy naar GitHub Pages
+
+on:
+  push:
+    branches: [main, ontwikkel]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gh-pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Code ophalen
+        uses: actions/checkout@v4
+
+      - name: Node 20 installeren
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Dependencies installeren
+        run: |
+          npm install --legacy-peer-deps
+          npm install ajv@8 --no-save --legacy-peer-deps
+
+      - name: Productiebuild maken
+        env:
+          CI: "false"
+          GENERATE_SOURCEMAP: "false"
+          PUBLIC_URL: "."
+        run: npm run build
+
+      - name: Publiceer productie (main -> /)
+        if: github.ref == 'refs/heads/main'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./build
+          exclude_assets: "ontwikkel"
+
+      - name: Publiceer ontwikkeling (ontwikkel -> /ontwikkel/)
+        if: github.ref == 'refs/heads/ontwikkel'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./build
+          destination_dir: ontwikkel
