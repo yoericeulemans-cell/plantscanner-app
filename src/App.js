@@ -2002,7 +2002,7 @@ function AppInner() {
     saveKeys(updatedKeys);
   };
 
-  async function callGemini(base64, apiKey, prompt, timeoutMs = 55000) {
+  const updateKeyField = (field, value) => { setKeys((prev) => { const next = { ...prev, [field]: value }; try { saveKeys(next); } catch (e) {} return next; }); };  async function callGemini(base64, apiKey, prompt, timeoutMs = 55000) {
     if (!apiKey) throw new Error("Geen Gemini API sleutel ingesteld.");
 
     const maxAttempts = 3; // 1 poging + 2 automatische herkansingen bij tijdelijke drukte (503/429)
@@ -2563,17 +2563,17 @@ function AppInner() {
             <div style={{ fontWeight: 800, marginBottom: 16, color: "#a8e6cf", fontSize: 18 }}>🔑 API Sleutels & Firebase</div>
             
             <label style={s.label}>Firebase Live URL (Klassikale meting)</label>
-            <input style={s.input} value={keys.firebaseUrl} onChange={(e) => setKeys({ ...keys, firebaseUrl: e.target.value })} placeholder="https://..." />
+            <input style={s.input} value={keys.firebaseUrl} onChange={(e) => updateKeyField("firebaseUrl", e.target.value)} placeholder="https://..." />
 
             <button type="button" style={{ ...s.ghostButton, marginBottom: 12 }} onClick={() => setToonSleutels((v) => !v)}>{toonSleutels ? "🙈 Verberg sleutels" : "👁️ Toon sleutels"}</button>
             <label style={s.label}>Plant.id API</label>
-            <input style={s.input} type={toonSleutels ? "text" : "password"} autoComplete="new-password" value={keys.plantId} onChange={(e) => setKeys({ ...keys, plantId: e.target.value })} />
+            <input style={s.input} type={toonSleutels ? "text" : "password"} autoComplete="new-password" value={keys.plantId} onChange={(e) => updateKeyField("plantId", e.target.value)} />
 
             <label style={s.label}>PlantNet API</label>
-            <input style={s.input} type={toonSleutels ? "text" : "password"} autoComplete="new-password" value={keys.plantNet} onChange={(e) => setKeys({ ...keys, plantNet: e.target.value })} />
+            <input style={s.input} type={toonSleutels ? "text" : "password"} autoComplete="new-password" value={keys.plantNet} onChange={(e) => updateKeyField("plantNet", e.target.value)} />
 
             <label style={s.label}>Gemini API</label>
-            <input style={s.input} type={toonSleutels ? "text" : "password"} autoComplete="new-password" value={keys.gemini} onChange={(e) => setKeys({ ...keys, gemini: e.target.value })} />
+            <input style={s.input} type={toonSleutels ? "text" : "password"} autoComplete="new-password" value={keys.gemini} onChange={(e) => updateKeyField("gemini", e.target.value)} />
 
             <div style={{ fontSize: 14, lineHeight: "1.6", marginBottom: 12, background: "rgba(0,0,0,0.2)", borderRadius: 12, padding: 12 }}>
               <div style={{ fontWeight: 800, marginBottom: 6 }}>🧭 Hulp: gratis Gemini-sleutel in 4 stappen</div>

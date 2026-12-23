@@ -265,6 +265,30 @@ test("C3 instellingen: pincode, sleutels, eigen missies", "controle", async () =
   ok(hasText("🏫 Leerkracht Missies"), "noodcode 112233 werkt");
 });
 
+test("C3b sleutels worden direct opgeslagen zonder op Alles Opslaan te klikken", "controle", async () => {
+  const { App } = fresh(); mount(App);
+  click("Instellingen");
+  fireEvent.change(document.querySelector('input[type="password"]'), { target: { value: "1234" } }); click("Ontgrendel");
+  const inputs = [...document.querySelectorAll("input")];
+  fireEvent.change(inputs[1], { target: { value: "https://voorbeeld.firebaseio.com" } });
+  fireEvent.change(inputs[2], { target: { value: "AUTO-PLANTID" } });
+  fireEvent.change(inputs[3], { target: { value: "AUTO-PLANTNET" } });
+  fireEvent.change(inputs[4], { target: { value: "AUTO-GEMINI" } });
+  click("← Menu");
+  eq(localStorage.getItem("plantscanner_firebase_url"), "https://voorbeeld.firebaseio.com", "Firebase URL direct bewaard");
+  eq(localStorage.getItem("plantscanner_plantid_key"), "AUTO-PLANTID", "Plant.id-sleutel direct bewaard");
+  eq(localStorage.getItem("plantscanner_plantnet_key"), "AUTO-PLANTNET", "PlantNet-sleutel direct bewaard");
+  eq(localStorage.getItem("plantscanner_gemini_key"), "AUTO-GEMINI", "Gemini-sleutel direct bewaard");
+  cleanup(); mount(App);
+  click("Instellingen");
+  fireEvent.change(document.querySelector('input[type="password"]'), { target: { value: "1234" } }); click("Ontgrendel");
+  const inputs2 = [...document.querySelectorAll("input")];
+  eq(inputs2[1].value, "https://voorbeeld.firebaseio.com", "Firebase URL opnieuw geladen");
+  eq(inputs2[2].value, "AUTO-PLANTID", "Plant.id-sleutel opnieuw geladen");
+  eq(inputs2[3].value, "AUTO-PLANTNET", "PlantNet-sleutel opnieuw geladen");
+  eq(inputs2[4].value, "AUTO-GEMINI", "Gemini-sleutel opnieuw geladen");
+});
+
 test("C4 voorlezen, tempo en stem (telefoon zonder Nederlandse stemmen)", "controle", async () => {
   const { App } = fresh(); mount(App);
   click(/🔇 Uit/);
