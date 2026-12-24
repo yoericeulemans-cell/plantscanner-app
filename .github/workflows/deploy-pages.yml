@@ -20,10 +20,10 @@ jobs:
       - name: Code ophalen
         uses: actions/checkout@v4
 
-      - name: Node 20 installeren
+      - name: Node 22 installeren
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Dependencies installeren
         run: |
