@@ -1,0 +1,101 @@
+name: Bewaking live app (main)
+
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bewaking:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Controleer main site en Cloudflare Worker
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -u
+          FOUTEN=""
+          voeg_fout() {
+            if [ -z "$FOUTEN" ]; then
+              FOUTEN="$1"
+            else
+              FOUTEN="${FOUTEN}\n- $1"
+            fi
+          }
+
+          # 1. Startpagina + main JS-bundel
+          HOME_BODY=$(mktemp)
+          HOME_CODE=$(curl -sS -m 20 -o "$HOME_BODY" -w "%{http_code}" -H "Cache-Control: no-cache" "https://natuurscanner.pages.dev/" || echo "000")
+          if [ "$HOME_CODE" != "200" ]; then
+            voeg_fout "Startpagina niet bereikbaar (HTTP ${HOME_CODE})"
+          elif ! grep -q "NatuurScanner" "$HOME_BODY"; then
+            voeg_fout "Startpagina bevat geen 'NatuurScanner'"
+          else
+            JS_PATH=$(grep -oE 'static/js/main\.[a-f0-9]+\.js' "$HOME_BODY" | head -n 1 || true)
+            if [ -z "$JS_PATH" ]; then
+              voeg_fout "Geen main JS-bundel gevonden in startpagina"
+            else
+              JS_CODE=$(curl -sS -m 20 -o /dev/null -w "%{http_code}" -H "Cache-Control: no-cache" "https://natuurscanner.pages.dev/${JS_PATH}" || echo "000")
+              if [ "$JS_CODE" != "200" ]; then
+                voeg_fout "JS-bundel ${JS_PATH} geeft HTTP ${JS_CODE}"
+              else
+                echo "OK: startpagina + ${JS_PATH} (HTTP 200)"
+              fi
+            fi
+          fi
+
+          # 2. Gemini-testpagina
+          TEST_CODE=$(curl -sS -m 20 -o /dev/null -w "%{http_code}" -H "Cache-Control: no-cache" "https://natuurscanner.pages.dev/gemini-test" || echo "000")
+          if [ "$TEST_CODE" != "200" ]; then
+            voeg_fout "gemini-test pagina geeft HTTP ${TEST_CODE}"
+          else
+            echo "OK: /gemini-test (HTTP 200)"
+          fi
+
+          # 3. Cloudflare Worker CORS preflight
+          OPT_HDR=$(mktemp)
+          OPT_CODE=$(curl -sS -m 20 -D "$OPT_HDR" -o /dev/null -w "%{http_code}" -X OPTIONS \
+            -H "Origin: https://natuurscanner.pages.dev" \
+            -H "Access-Control-Request-Method: POST" \
+            -H "Access-Control-Request-Headers: content-type" \
+            "https://summer-snowflake-d2dc.yoericeulemans.workers.dev/gemini" || echo "000")
+          if [ "$OPT_CODE" != "200" ] && [ "$OPT_CODE" != "204" ]; then
+            voeg_fout "Cloudflare Worker OPTIONS geeft HTTP ${OPT_CODE}"
+          elif ! grep -iq "^access-control-allow-origin:" "$OPT_HDR"; then
+            voeg_fout "Cloudflare Worker mist Access-Control-Allow-Origin header"
+          else
+            echo "OK: Cloudflare Worker CORS (HTTP ${OPT_CODE})"
+          fi
+
+          # 4. Cloudflare Worker live POST doorgeefcheck (ongeldige sleutel -> verwacht 400 of 403)
+          POST_BODY='{"base64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","prompt":"ok"}'
+          POST_CODE=$(curl -sS -m 25 -o /dev/null -w "%{http_code}" -X POST \
+            -H "Content-Type: application/json" \
+            -d "$POST_BODY" \
+            "https://summer-snowflake-d2dc.yoericeulemans.workers.dev/gemini?api-key=HEALTH_CHECK" || echo "000")
+          if [ "$POST_CODE" != "400" ] && [ "$POST_CODE" != "403" ]; then
+            voeg_fout "Cloudflare Worker POST geeft onverwachte HTTP ${POST_CODE}"
+          else
+            echo "OK: Cloudflare Worker POST bereikbaar (HTTP ${POST_CODE})"
+          fi
+
+          if [ -n "$FOUTEN" ]; then
+            MSG=$(printf "Storing op https://natuurscanner.pages.dev:\n- %b\n\nDetails: %s" "$FOUTEN" "$RUN_URL")
+            echo "$MSG"
+            if [ -n "${NTFY_TOPIC:-}" ]; then
+              curl -sS -m 15 -X POST "https://ntfy.sh/${NTFY_TOPIC}" \
+                -H "Title: NatuurScanner main storing" \
+                -H "Priority: high" \
+                -H "Tags: warning,rotating_light" \
+                -H "Content-Type: text/plain; charset=utf-8" \
+                --data-binary "$MSG" || true
+            fi
+            exit 1
+          fi
+
+          echo "Alle bewakingscontroles voor main zijn geslaagd."
