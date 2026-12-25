@@ -86,6 +86,36 @@ function saveHistory(list) {
   }
 }
 
+/* ============ BEWAARD VOOR LATER (wachtrij voor scannen zonder bereik) ============ */
+const LS_WACHTRIJ = "plantscanner_wachtrij";
+const MAX_WACHTRIJ = 15;
+function loadWachtrij() {
+  try {
+    const l = JSON.parse(localStorage.getItem(LS_WACHTRIJ));
+    return Array.isArray(l)
+      ? l.filter((x) => x && typeof x === "object" && !Array.isArray(x) && x.id != null && typeof x.image === "string" && x.image.startsWith("data:image/"))
+      : [];
+  } catch (e) {
+    return [];
+  }
+}
+function saveWachtrij(list) {
+  let wList = (Array.isArray(list) ? list : []).slice(0, MAX_WACHTRIJ);
+  for (let i = 0; ; i++) {
+    try {
+      localStorage.setItem(LS_WACHTRIJ, JSON.stringify(wList));
+      return wList;
+    } catch (e) {
+      if (wList.length === 0) return [];
+      const drop = i < 5 ? 1 : Math.max(1, Math.ceil(wList.length * 0.2));
+      wList = wList.slice(0, Math.max(0, wList.length - drop));
+    }
+  }
+}
+async function makeQueuePhoto(dataUrl) {
+  try { return await resizeDataUrl(dataUrl, 960, 0.78); } catch (e) { return dataUrl; }
+}
+
 /* Verkleint een foto (dataURL) vóór verzending naar de API's. Foto's uit de
    camera of galerij zijn vaak 3000-4000px breed (meerdere MB's) — dat kost
    veel tijd om te versturen over mobiel internet. Terugbrengen naar max.
@@ -672,6 +702,10 @@ function resultText(r) {
     if (!padd && r.amount) p.push(r.amount);
     if (!padd && r.tip) p.push(`Tip: ${r.tip}`);
   }
+  const kenm = cleanKenmerken(r.kenmerken);
+  if (kenm.length) p.push("Zo herken je hem zelf: " + kenm.join(". ") + ".");
+  const dub = dubbelgangersVoor(r.name, r.dubbelgangers);
+  if (dub.length) p.push("Lijkt sterk op: " + dub.map((d) => (d.verschil ? `${d.naam}: ${d.verschil}` : d.naam)).join(" "));
   if (r.notitie) p.push(`Notitie: ${r.notitie}.`);
   return p.join(" ");
 }
@@ -996,7 +1030,187 @@ function cleanEntry(e) {
   if ("giftigheid" in o) o.giftigheid = normGift(o.giftigheid);
   if ("gezond" in o) o.gezond = normGezond(o.gezond);
   if ("controles" in o) o.controles = cleanControles(o.controles);
+  if ("kenmerken" in o) o.kenmerken = cleanKenmerken(o.kenmerken);
+  if ("dubbelgangers" in o) o.dubbelgangers = cleanDubbelgangers(o.dubbelgangers);
   return o;
+}
+
+/* ============ KENMERKEN ("Zo herken je hem zelf") & DUBBELGANGERS ("Lijkt sterk op...") ============ */
+function cleanKenmerken(v) {
+  let lijst = [];
+  if (Array.isArray(v)) lijst = v.map(asText);
+  else if (typeof v === "string") lijst = v.split(/[\n;•]+/);
+  const gezien = new Set();
+  const uit = [];
+  for (const raw of lijst) {
+    const t = String(raw || "").trim().slice(0, 140);
+    if (!t) continue;
+    const k = t.toLowerCase();
+    if (gezien.has(k)) continue;
+    gezien.add(k);
+    uit.push(t);
+    if (uit.length >= 3) break;
+  }
+  return uit;
+}
+function cleanDubbelgangers(v) {
+  if (!Array.isArray(v)) return [];
+  const gezien = new Set();
+  const uit = [];
+  for (const item of v) {
+    let naam = "";
+    let verschil = "";
+    if (typeof item === "string") {
+      naam = item.trim().slice(0, 80);
+    } else if (item && typeof item === "object" && !Array.isArray(item)) {
+      naam = asText(item.naam || item.name).trim().slice(0, 80);
+      verschil = asText(item.verschil || item.diff || item.uitleg).trim().slice(0, 240);
+    }
+    if (!naam) continue;
+    const k = naam.toLowerCase();
+    if (gezien.has(k)) continue;
+    gezien.add(k);
+    uit.push({ naam, verschil });
+    if (uit.length >= 3) break;
+  }
+  return uit;
+}
+const BEKENDE_DUBBELGANGERS = [
+  {
+    re: /daslook|allium ursinum/i,
+    items: [
+      { naam: "Lelietje-van-dalen (zeer giftig)", verschil: "Heeft geen lookgeur; bladeren staan meestal per twee bij elkaar aan één stengel." },
+      { naam: "Herfsttijloos (dodelijk giftig)", verschil: "Geen lookgeur; bladeren groeien in een stevige rozet zonder dun steeltje." },
+    ],
+  },
+  {
+    re: /lelietje-van-dalen|convallaria/i,
+    items: [
+      { naam: "Daslook", verschil: "Daslook ruikt sterk naar knoflook; lelietje-van-dalen niet en is zeer giftig." },
+    ],
+  },
+  {
+    re: /wilde peen|fluitenkruid|kervel|daucus|anthriscus/i,
+    items: [
+      { naam: "Gevlekte scheerling (zeer giftig)", verschil: "Heeft paarsrode vlekken op een gladde, onbehaarde stengel en ruikt onaangenaam." },
+      { naam: "Hondspeterselie (giftig)", verschil: "Heeft drie lange, omlaag hangende blaadjes onder elk bloemschermpje." },
+    ],
+  },
+  {
+    re: /scheerling|conium/i,
+    items: [
+      { naam: "Wilde peen & fluitenkruid", verschil: "Scheerling heeft paarse vlekken op een gladde stengel en is zeer giftig." },
+    ],
+  },
+  {
+    re: /gewone berenklauw|heracleum sphondylium/i,
+    items: [
+      { naam: "Reuzenberenklauw (gevaarlijk)", verschil: "Reuzenberenklauw wordt 2 tot 4 meter hoog en heeft paarse vlekken op de stengel." },
+    ],
+  },
+  {
+    re: /reuzenberenklauw|heracleum mantegazzianum/i,
+    items: [
+      { naam: "Gewone berenklauw", verschil: "Gewone berenklauw blijft kleiner (tot ca. 1,5 m), maar irriteert ook de huid." },
+    ],
+  },
+  {
+    re: /dovenetel|lamium/i,
+    items: [
+      { naam: "Brandnetel", verschil: "Brandnetel heeft brandharen en groene bloempjes; dovenetel prikt niet en heeft grote lipbloemen." },
+    ],
+  },
+  {
+    re: /brandnetel|urtica/i,
+    items: [
+      { naam: "Dovenetel", verschil: "Dovenetel heeft opvallende witte, paarse of gele bloemen en prikt helemaal niet." },
+    ],
+  },
+  {
+    re: /champignon|parasolzwam|cantharel|boleet|agaricus|cantharellus|boletus/i,
+    items: [
+      { naam: "Giftige amanieten (bv. groene knolamaniet)", verschil: "Sommige dodelijk giftige paddenstoelen hebben een witte beurs aan de voet en witte plaatjes." },
+    ],
+  },
+  {
+    re: /madeliefje|bellis perennis/i,
+    items: [
+      { naam: "Kamille & margriet", verschil: "Madeliefje is veel kleiner en heeft alleen een bladrozet laag op de grond." },
+    ],
+  },
+  {
+    re: /paardenbloem|taraxacum/i,
+    items: [
+      { naam: "Biggenkruid & havikskruid", verschil: "Paardenbloem heeft altijd een holle, kale stengel met maar één bloem." },
+    ],
+  },
+  {
+    re: /taxus|venijnboom/i,
+    items: [
+      { naam: "Spar & zilverspar", verschil: "Taxus is zeer giftig, heeft platte zachte naalden en rode besjes in plaats van dennenappels." },
+    ],
+  },
+  {
+    re: /zwarte vlier|gewone vlier|sambucus nigra/i,
+    items: [
+      { naam: "Kruidvlier (giftig)", verschil: "Gewone vlier is een houtige struik; kruidvlier is kruidachtig en de bessen staan omhoog." },
+    ],
+  },
+  {
+    re: /braam|bosbes|rubus|vaccinium/i,
+    items: [
+      { naam: "Zwarte nachtschade & wolfskers (giftig)", verschil: "Echte bramen bestaan uit kleine bolletjes bij elkaar; giftige bessen zijn meestal glad en rond." },
+    ],
+  },
+];
+function dubbelgangersVoor(name, aiLijst) {
+  const n = String(name || "");
+  const resultaat = [];
+  const gezien = new Set();
+  const voegToe = (item) => {
+    if (!item || !item.naam) return;
+    const k = item.naam.toLowerCase();
+    const basis = k.split(" (")[0];
+    if (gezien.has(k) || [...gezien].some((g) => g.includes(basis) || basis.includes(g.split(" (")[0]))) return;
+    gezien.add(k);
+    resultaat.push(item);
+  };
+  for (const groep of BEKENDE_DUBBELGANGERS) {
+    if (groep.re.test(n)) {
+      for (const it of groep.items) voegToe(it);
+    }
+  }
+  for (const it of cleanDubbelgangers(aiLijst)) voegToe(it);
+  return resultaat.slice(0, 3);
+}
+function KenmerkenKaart({ kenmerken, cardStyle }) {
+  const lijst = cleanKenmerken(kenmerken);
+  if (lijst.length === 0) return null;
+  return (
+    <div style={cardStyle}>
+      <div style={{ fontWeight: 800, marginBottom: 10, color: "#a8e6cf", fontSize: 18 }}>🔎 Zo herken je hem zelf</div>
+      <div style={{ fontSize: 15, lineHeight: "1.7" }}>
+        {lijst.map((k, i) => <div key={i}>• {k}</div>)}
+      </div>
+    </div>
+  );
+}
+function DubbelgangersKaart({ name, dubbelgangers, cardStyle }) {
+  const lijst = dubbelgangersVoor(name, dubbelgangers);
+  if (lijst.length === 0) return null;
+  return (
+    <div style={{ ...cardStyle, borderLeft: "6px solid #f39c12" }}>
+      <div style={{ fontWeight: 800, marginBottom: 10, color: "#f9ca24", fontSize: 18 }}>👯 Lijkt sterk op...</div>
+      <div style={{ fontSize: 15, lineHeight: "1.6" }}>
+        {lijst.map((d, i) => (
+          <div key={i} style={{ marginTop: i ? 8 : 0 }}>
+            <strong>{d.naam}</strong>{d.verschil ? ": " + d.verschil : ""}
+          </div>
+        ))}
+      </div>
+      <div style={{ marginTop: 8, fontSize: 12, opacity: 0.7 }}>Twijfel je? Controleer altijd meerdere kenmerken.</div>
+    </div>
+  );
 }
 class ErrorBoundary extends React.Component {
   constructor(props) { super(props); this.state = { fout: null, poging: 0 }; }
@@ -1521,6 +1735,21 @@ function AppInner() {
   const [backupBericht, setBackupBericht] = useState("");
   const [zoekTekst, setZoekTekst] = useState("");
   const [filterType, setFilterType] = useState("alle");
+  const [wachtrij, setWachtrij] = useState(loadWachtrij());
+  const [mislukteFoto, setMislukteFoto] = useState(null);
+  const [wachtrijBericht, setWachtrijBericht] = useState("");
+  const [isOffline, setIsOffline] = useState(typeof navigator !== "undefined" && navigator.onLine === false);
+  const activeQueueIdRef = useRef(null);
+  useEffect(() => {
+    const setAan = () => setIsOffline(false);
+    const setUit = () => setIsOffline(true);
+    window.addEventListener("online", setAan);
+    window.addEventListener("offline", setUit);
+    return () => {
+      window.removeEventListener("online", setAan);
+      window.removeEventListener("offline", setUit);
+    };
+  }, []);
   const [diagBericht, setDiagBericht] = useState("");
   const [diagTeller, setDiagTeller] = useState(0);
   const [opslagVol, setOpslagVol] = useState(false);
@@ -1709,7 +1938,7 @@ function AppInner() {
     setTorchSupported(false);
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
-    setScreen(scanMode === "safari" ? "safari" : "home");
+    setScreen(scanMode === "safari" ? "safari" : scanMode === "later" ? "wachtrij" : "home");
     setScanMode("general");
   };
 
@@ -1743,6 +1972,12 @@ function AppInner() {
         const dataUrl = await resizeDataUrl(rawDataUrl).catch(() => rawDataUrl);
         const currentMode = scanMode;
         closeCamera();
+        if (currentMode === "later") {
+          await bewaarInWachtrij(dataUrl, "plant");
+          setWachtrijBericht("✅ Foto bewaard! Kies zelf wanneer je hem wilt scannen.");
+          setScreen("wachtrij");
+          return;
+        }
         await processImage(dataUrl, currentMode);
         return;
       } catch (e) {
@@ -1781,6 +2016,12 @@ function AppInner() {
     const dataUrl = canvas.toDataURL("image/jpeg", 0.90);
     const currentMode = scanMode;
     closeCamera();
+    if (currentMode === "later") {
+      await bewaarInWachtrij(dataUrl, "plant");
+      setWachtrijBericht("✅ Foto bewaard! Kies zelf wanneer je hem wilt scannen.");
+      setScreen("wachtrij");
+      return;
+    }
     await processImage(dataUrl, currentMode);
   };
 
@@ -1805,7 +2046,13 @@ function AppInner() {
         dataUrl = rawDataUrl; // verkleinen mislukt? gebruik dan gewoon de originele foto
       }
       try {
-        await processImage(dataUrl, currentMode);
+        if (currentMode === "later") {
+          await bewaarInWachtrij(dataUrl, "plant");
+          setWachtrijBericht("✅ Foto toegevoegd! Kies zelf wanneer je hem wilt scannen.");
+          setScreen("wachtrij");
+        } else {
+          await processImage(dataUrl, currentMode);
+        }
       } catch (err) {
         setError("Kon de gekozen foto niet verwerken.");
         setScreen("home");
@@ -1827,6 +2074,61 @@ function AppInner() {
     const bewaard = saveHistory([{ ...entry, image: thumb }, ...history]);
     setHistory(bewaard);
     if (bewaard.length < verwacht) setOpslagVol(true);
+  };
+
+  const bewaarInWachtrij = async (dataUrl, type = "plant") => {
+    const foto = await makeQueuePhoto(dataUrl);
+    const item = {
+      id: Date.now() + Math.floor(Math.random() * 1000),
+      date: new Date().toLocaleDateString("nl-BE"),
+      time: new Date().toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" }),
+      type: type === "animal" ? "animal" : "plant",
+      image: foto,
+    };
+    setWachtrij((prev) => saveWachtrij([item, ...prev]));
+    return item;
+  };
+
+  const bewaarMislukteFoto = async () => {
+    if (!mislukteFoto) return;
+    await bewaarInWachtrij(mislukteFoto.image, mislukteFoto.type);
+    setMislukteFoto(null);
+    setError("");
+    setWachtrijBericht("✅ Foto bewaard voor later! Je kiest zelf wanneer je hem scant.");
+  };
+
+  const verwijderUitWachtrij = (id) => {
+    if (window.confirm("Weet je zeker dat je deze bewaarde foto wilt verwijderen?")) {
+      setWachtrij((prev) => saveWachtrij(prev.filter((item) => item.id !== id)));
+    }
+  };
+
+  const scanUitWachtrij = async (item, mode) => {
+    if (!item || !item.image) return;
+    activeQueueIdRef.current = item.id;
+    setWachtrijBericht("");
+    await processImage(item.image, mode === "animal" ? "animal" : "general");
+  };
+
+  const handleWachtrijUpload = (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      try {
+        await bewaarInWachtrij(String(ev.target.result || ""), "plant");
+        setWachtrijBericht("✅ Foto toegevoegd! Kies zelf wanneer je hem wilt scannen.");
+      } catch (err) {
+        setWachtrijBericht("⚠️ Kon de foto niet bewaren.");
+      } finally {
+        e.target.value = "";
+      }
+    };
+    reader.onerror = () => {
+      setWachtrijBericht("⚠️ Kon het bestand niet lezen.");
+      e.target.value = "";
+    };
+    reader.readAsDataURL(file);
   };
 
   const exporteerDiagnose = () => {
@@ -1884,12 +2186,15 @@ function AppInner() {
 
   const processImage = async (dataUrl, mode) => {
     setError("");
+    setMislukteFoto(null);
+    setWachtrijBericht("");
     setShowErrorDetails(false);
     setScreen("loading");
     setLoadingMsg("Analyseren...");
     const base64 = dataUrl.split(",")[1];
 
     if (mode === "safari") {
+      activeQueueIdRef.current = null;
       try {
         if (!keys.gemini) throw new Error("Gemini API-sleutel ontbreekt.");
         const missieList = getMissieList(safariOmgeving, keys.customMissions);
@@ -1916,15 +2221,25 @@ function AppInner() {
     if (mode === "animal") {
       try {
         if (!keys.gemini) throw new Error("Gemini API-sleutel ontbreekt.");
-        const res = await callGemini(base64, keys.gemini, `Je bent een bioloog. Vandaag is het ${huidigeDatumTekst()} in België (seizoen: ${SEIZOEN_NAAM[huidigSeizoen()].toLowerCase()}). Antwoord in eenvoudig Nederlands. Identificeer dit dier of insect, EN beoordeel meteen hoe het dier er op de foto bij lijkt te staan (zichtbare verwondingen, ziektetekens, uitputting, of geen duidelijke problemen) EN geef een korte praktische verzorgings-/omgangstip (bv. wat te doen als je dit dier tegenkomt, hoe ermee om te gaan, of wanneer hulp van een volwassene/dierenarts nodig is). Is de foto te onduidelijk of weet je het niet zeker, zet "gezond" dan op null en zeg bij "leeftijd" of "name" eerlijk dat het onzeker is. Gok nooit. JSON: {"name":"Naam","scientificName":"Wetenschappelijk","klasse":"Klasse","familie":"Familie","leefgebied":"Habitat","leeftijd":"Schatting leeftijd","weetje":"Leuk weetje.","gezond":true/false/null,"gezondheidsopmerking":"Wat je ziet aan de gezondheid/toestand van het dier op de foto.","verzorgingstip":"Praktisch advies over verzorging/omgang met dit dier."}`);
+        const res = await callGemini(base64, keys.gemini, `Je bent een bioloog. Vandaag is het ${huidigeDatumTekst()} in België (seizoen: ${SEIZOEN_NAAM[huidigSeizoen()].toLowerCase()}). Antwoord in eenvoudig Nederlands. Identificeer dit dier of insect, EN beoordeel meteen hoe het dier er op de foto bij lijkt te staan (zichtbare verwondingen, ziektetekens, uitputting, of geen duidelijke problemen) EN geef een korte praktische verzorgings-/omgangstip (bv. wat te doen als je dit dier tegenkomt, hoe ermee om te gaan, of wanneer hulp van een volwassene/dierenarts nodig is). Is de foto te onduidelijk of weet je het niet zeker, zet "gezond" dan op null en zeg bij "leeftijd" of "name" eerlijk dat het onzeker is. Gok nooit. Geef bij "kenmerken" max. 3 korte uiterlijke kenmerken om het dier zelf te herkennen. Geef bij "dubbelgangers" max. 2 bekende soorten waarmee dit dier vaak verward wordt met een kort verschil, of anders []. JSON: {"name":"Naam","scientificName":"Wetenschappelijk","klasse":"Klasse","familie":"Familie","leefgebied":"Habitat","leeftijd":"Schatting leeftijd","weetje":"Leuk weetje.","gezond":true/false/null,"gezondheidsopmerking":"Wat je ziet aan de gezondheid/toestand van het dier op de foto.","verzorgingstip":"Praktisch advies over verzorging/omgang met dit dier.","kenmerken":["kort kenmerk 1","kort kenmerk 2","kort kenmerk 3"],"dubbelgangers":[{"naam":"Verwarrende soort","verschil":"Kort verschil in 1 zin"}]}`);
         const dc = bouwDierControles(res);
         const entry = cleanEntry({ id: Date.now(), date: new Date().toLocaleDateString("nl-BE"), image: dataUrl, type: "animal", score: null, source: "Gemini AI", ...dc.res, controles: dc.controles });
         logDiag(diagVoorScan(entry));
         await bewaarScan(entry);
+        if (activeQueueIdRef.current != null) {
+          const qId = activeQueueIdRef.current;
+          activeQueueIdRef.current = null;
+          setWachtrij((prev) => saveWachtrij(prev.filter((x) => x.id !== qId)));
+        }
         setResult(entry);
         setScreen("result");
       } catch (err) {
         logDiag({ type: "animal", fout: String(err && err.message).slice(0, 200) });
+        if (activeQueueIdRef.current == null) {
+          setMislukteFoto({ image: dataUrl, type: "animal" });
+        } else {
+          activeQueueIdRef.current = null;
+        }
         setError("Dier niet herkend: " + err.message);
         setScreen("home");
       }
@@ -1937,10 +2252,20 @@ function AppInner() {
       const entry = { id: Date.now(), date: new Date().toLocaleDateString("nl-BE"), image: dataUrl, type: "plant", lastWatered: Date.now(), ...plantData };
       logDiag(diagVoorScan(entry));
       await bewaarScan(entry);
+      if (activeQueueIdRef.current != null) {
+        const qId = activeQueueIdRef.current;
+        activeQueueIdRef.current = null;
+        setWachtrij((prev) => saveWachtrij(prev.filter((x) => x.id !== qId)));
+      }
       setResult(entry);
       setScreen("result");
     } catch (err) {
       logDiag({ type: "plant", fout: String(err && err.message).slice(0, 200) });
+      if (activeQueueIdRef.current == null) {
+        setMislukteFoto({ image: dataUrl, type: "plant" });
+      } else {
+        activeQueueIdRef.current = null;
+      }
       setError("Plant niet herkend: " + err.message);
       setScreen("home");
     }
@@ -2245,7 +2570,7 @@ function AppInner() {
       ? callGemini(
           base64,
           gemini,
-          `Je bent een plantenexpert. Vandaag is het ${huidigeDatumTekst()} in België (seizoen: ${SEIZOEN_NAAM[huidigSeizoen()].toLowerCase()}). Identificeer deze plant EN geef meteen verzorgingsadvies EN een gezondheidscheck EN een giftigheidscheck. Antwoord in eenvoudig Nederlands. Gezondheidscheck: beschrijf eerst kort wat je op de foto ziet aan de bladeren (kleur, vlekken, gaatjes, verwelking, schimmel) in "waargenomen". Zet "gezond" alleen op true als je duidelijk geen verkleuring, vlekken of schade ziet. Zie je gele, bruine of gevlekte bladeren, zet "gezond" dan op false en leg bij "oorzaak" uit of dit door het seizoen normaal kan zijn (bijvoorbeeld herfstkleuren bij een loofboom) of op een probleem wijst; zet "seizoen_normaal" op true als de verkleuring waarschijnlijk seizoensgebonden en normaal is. Is de foto te onduidelijk of weet je het niet zeker, zet "gezond" dan op null. Gok nooit. JSON: {"name":"Nederlandse naam (Latijnse naam)","gezond":true/false/null,"waargenomen":"","seizoen_normaal":true/false/null,"ziekte":"","oorzaak":"","oplossing":"","light":"","soil":"","freq":"","amount":"","tip":"","giftig":{"mens":"niet|licht|matig|sterk|onbekend","dier":"niet|licht|matig|sterk|onbekend","delen":"welke delen giftig zijn","symptomen":"mogelijke klachten, kort","omgang":"hoe ga je ermee om, bv. handschoenen of handen wassen"}} Bij giftig: dier betekent katten en honden. Weet je het niet zeker, antwoord onbekend. Gok nooit.`,
+          `Je bent een plantenexpert. Vandaag is het ${huidigeDatumTekst()} in België (seizoen: ${SEIZOEN_NAAM[huidigSeizoen()].toLowerCase()}). Identificeer deze plant EN geef meteen verzorgingsadvies EN een gezondheidscheck EN een giftigheidscheck. Antwoord in eenvoudig Nederlands. Gezondheidscheck: beschrijf eerst kort wat je op de foto ziet aan de bladeren (kleur, vlekken, gaatjes, verwelking, schimmel) in "waargenomen". Zet "gezond" alleen op true als je duidelijk geen verkleuring, vlekken of schade ziet. Zie je gele, bruine of gevlekte bladeren, zet "gezond" dan op false en leg bij "oorzaak" uit of dit door het seizoen normaal kan zijn (bijvoorbeeld herfstkleuren bij een loofboom) of op een probleem wijst; zet "seizoen_normaal" op true als de verkleuring waarschijnlijk seizoensgebonden en normaal is. Is de foto te onduidelijk of weet je het niet zeker, zet "gezond" dan op null. Geef bij "kenmerken" max. 3 korte uiterlijke kenmerken om de plant zelf te herkennen. Geef bij "dubbelgangers" alleen bekende verwarrende soorten (max. 2), anders een lege lijst []. Gok nooit. JSON: {"name":"Nederlandse naam (Latijnse naam)","gezond":true/false/null,"waargenomen":"","seizoen_normaal":true/false/null,"ziekte":"","oorzaak":"","oplossing":"","light":"","soil":"","freq":"","amount":"","tip":"","kenmerken":["kort uiterlijk kenmerk 1","kort kenmerk 2","kort kenmerk 3"],"dubbelgangers":[{"naam":"Soort waarmee hij vaak verward wordt","verschil":"Kort verschil in 1 zin"}],"giftig":{"mens":"niet|licht|matig|sterk|onbekend","dier":"niet|licht|matig|sterk|onbekend","delen":"welke delen giftig zijn","symptomen":"mogelijke klachten, kort","omgang":"hoe ga je ermee om, bv. handschoenen of handen wassen"}} Bij giftig: dier betekent katten en honden. Weet je het niet zeker, antwoord onbekend. Gok nooit.`,
           55000
         ).catch((e) => {
           errors.push(`Gemini: ${e.message}`);
@@ -2330,7 +2655,7 @@ function AppInner() {
       bronnen, health: healthData, giftigheid: normGift(gRes && gRes.giftig),
       verzorgingVanAI: !!(gRes && (gRes.light || gRes.soil || gRes.freq || gRes.amount)),
     });
-    return cleanEntry({ name: plantName, score, source, ...careData, health: check.health, giftigheid: check.giftigheid, controles: check.controles });
+    return cleanEntry({ name: plantName, score, source, ...careData, health: check.health, giftigheid: check.giftigheid, controles: check.controles, kenmerken: cleanKenmerken(gRes && gRes.kenmerken), dubbelgangers: cleanDubbelgangers(gRes && gRes.dubbelgangers) });
   }
 
   const t = kidsMode ? ks : s;
@@ -2411,9 +2736,30 @@ function AppInner() {
 
           {stemInfo && (<div onClick={() => setStemInfo("")} style={{ background: "rgba(0,0,0,0.35)", borderRadius: 14, padding: 12, margin: "0 0 14px", fontSize: 13, lineHeight: 1.5 }}>🗣️ {stemInfo}<div style={{ opacity: 0.7, marginTop: 6 }}>(tik om te sluiten)</div></div>)}
 
+          {isOffline && (
+            <div style={{ background: "rgba(52, 152, 219, 0.25)", border: "1px solid rgba(52, 152, 219, 0.6)", borderRadius: 14, padding: 12, marginBottom: 14, textAlign: "center", fontSize: 14, lineHeight: 1.5 }}>
+              📶 Geen internet — Mijn Album, Geschiedenis en de Natuur Quiz werken gewoon offline! Foto's kun je bewaren voor later.
+            </div>
+          )}
+
+          {!error && wachtrijBericht && (
+            <div style={{ background: "rgba(46, 204, 113, 0.2)", border: "1px solid #2ecc71", borderRadius: 14, padding: 12, marginBottom: 14, textAlign: "center", fontSize: 14, fontWeight: 700 }}>
+              {wachtrijBericht}
+            </div>
+          )}
+
           {error && (
             <div style={{ background: "rgba(231, 76, 60, 0.9)", color: "#fff", padding: "16px", borderRadius: "16px", marginBottom: "20px", textAlign: "center", fontWeight: "bold" }}>
               <div>⚠️ {friendlyErrorMessage(error)}</div>
+              {mislukteFoto && (
+                <button
+                  type="button"
+                  onClick={bewaarMislukteFoto}
+                  style={{ display: "block", width: "100%", marginTop: 12, padding: "12px 16px", borderRadius: 14, border: "none", background: "#2ecc71", color: "#0b2b1b", fontSize: 16, fontWeight: 800, cursor: "pointer" }}
+                >
+                  📥 Bewaar foto voor later
+                </button>
+              )}
               <VoorleesKnop text={friendlyErrorMessage(error)} label="Lees voor" />
               <button
                 onClick={() => setShowErrorDetails(!showErrorDetails)}
@@ -2468,6 +2814,7 @@ function AppInner() {
 
           <button style={{ ...t.ghostButton, marginTop: 10 }} onClick={() => { setBackupBericht(""); setZoekTekst(""); setFilterType("alle"); setScreen("history"); }}>📸 Geschiedenis ({history.length})</button>
           <button style={t.ghostButton} onClick={() => { setZoekTekst(""); setFilterType("alle"); setScreen("album"); }}>📖 Mijn Album ({bouwAlbum(history).length})</button>
+          <button style={t.ghostButton} onClick={() => { setWachtrijBericht(""); setScreen("wachtrij"); }}>📥 Bewaard voor later ({wachtrij.length})</button>
           {opslagVol && <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: "rgba(230,126,34,0.2)", border: "1px solid #e67e22", fontSize: 14 }}>⚠️ De opslag van dit toestel is vol: de oudste scans werden verwijderd. Maak een back-up in Geschiedenis.</div>}
           {kidsMode && (
             <button style={{ ...t.ghostButton, color: "#f1c40f" }} onClick={() => setScreen("quizNiveau")}>🎯 Start Natuur Quiz</button>
@@ -2498,6 +2845,7 @@ function AppInner() {
                   {result.leeftijd && <div><strong>⏳ Geschatte leeftijd:</strong> {result.leeftijd}</div>}
                 </div>
               </div>
+              <KenmerkenKaart kenmerken={result.kenmerken} cardStyle={t.card} />
               {result.weetje && (
                 <div style={{ ...t.card, background: "rgba(241, 196, 15, 0.15)" }}>
                   <div style={{ fontWeight: 800, marginBottom: 6, color: "#f1c40f" }}>💡 Leuk weetje</div>
@@ -2519,6 +2867,7 @@ function AppInner() {
                 <div style={{ fontWeight: 800, marginBottom: 10, color: "#a8e6cf", fontSize: 18 }}>🔎 Plant & Groei Info</div>
                 <div style={{ fontSize: 15, lineHeight: "1.6" }}><strong>☀️ Zonlicht:</strong> {result.light}<br /><strong>🌱 Bodem:</strong> {result.soil}</div>
               </div>)}
+              <KenmerkenKaart kenmerken={result.kenmerken} cardStyle={t.card} />
 
               <PlantGezondheidKaart health={result.health} cardStyle={t.card} />
               <DubbelcheckKaart controles={result.controles} cardStyle={t.card} />
@@ -2535,6 +2884,8 @@ function AppInner() {
               </div>)}
             </>
           )}
+
+          <DubbelgangersKaart name={result.name} dubbelgangers={result.dubbelgangers} cardStyle={t.card} />
 
           <div style={t.card}>
             <div style={{ fontWeight: 800, marginBottom: 8, color: "#a8e6cf", fontSize: 18 }}>📝 Notitie / vindplaats</div>
@@ -2864,6 +3215,63 @@ function AppInner() {
           </>
         );
       })()}
+
+      {/* BEWAARD VOOR LATER */}
+      {screen === "wachtrij" && (
+        <>
+          <button style={t.backLink} onClick={() => setScreen("home")}>← Menu</button>
+          <div style={t.title}>📥 Bewaard voor later</div>
+          <div style={t.subtitle}>Jij kiest zelf wanneer je een bewaarde foto laat scannen (bv. thuis op wifi of bij beter 4G).</div>
+          <button style={t.bigButton} onClick={() => openCamera("later")}>📷 Foto maken voor later</button>
+          <label style={{ ...t.ghostButton, display: "block", cursor: "pointer" }}>
+            🖼️ Foto uit galerij bewaren
+            <input type="file" accept="image/*" style={{ display: "none" }} onChange={handleWachtrijUpload} />
+          </label>
+          {wachtrijBericht && (
+            <div style={{ background: "rgba(46, 204, 113, 0.2)", border: "1px solid #2ecc71", borderRadius: 14, padding: 12, marginBottom: 14, textAlign: "center", fontSize: 14, fontWeight: 700 }}>
+              {wachtrijBericht}
+            </div>
+          )}
+          {wachtrij.length === 0 && (
+            <div style={{ textAlign: "center", opacity: 0.7, marginTop: 20 }}>Nog geen foto's bewaard voor later.</div>
+          )}
+          {wachtrij.map((w, i) => (
+            <div key={w.id != null ? w.id + "-" + i : "w-" + i} style={{ ...t.card, padding: 14 }}>
+              <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 10 }}>
+                <img src={w.image} alt="bewaarde foto" style={{ width: 72, height: 72, borderRadius: 14, objectFit: "cover" }} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 16 }}>Bewaard op {w.date}</div>
+                  {w.time && <div style={{ fontSize: 13, opacity: 0.7 }}>{w.time}</div>}
+                </div>
+                <button
+                  type="button"
+                  aria-label="Verwijder bewaarde foto"
+                  onClick={() => verwijderUitWachtrij(w.id)}
+                  style={{ background: "rgba(231, 76, 60, 0.15)", border: "none", color: "#ff6b6b", borderRadius: 12, padding: 10, cursor: "pointer", fontSize: 18 }}
+                >
+                  🗑️
+                </button>
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => scanUitWachtrij(w, "general")}
+                  style={{ flex: 1, padding: "12px 10px", borderRadius: 14, border: "none", background: "linear-gradient(135deg, #2ecc71 0%, #27ae60 100%)", color: "#fff", fontWeight: 700, fontSize: 14, cursor: "pointer" }}
+                >
+                  🌿 Scan als plant
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scanUitWachtrij(w, "animal")}
+                  style={{ flex: 1, padding: "12px 10px", borderRadius: 14, border: "none", background: "linear-gradient(135deg, #3498db 0%, #2980b9 100%)", color: "#fff", fontWeight: 700, fontSize: 14, cursor: "pointer" }}
+                >
+                  🦋 Scan als dier
+                </button>
+              </div>
+            </div>
+          ))}
+        </>
+      )}
 
       {/* QUIZ NIVEAU KEUZE */}
       {screen === "quizNiveau" && (

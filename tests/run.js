@@ -26,7 +26,8 @@ export const __T = { APP_VERSIE, ALL_QUIZ_QUESTIONS, SAFARI_MISSIES, friendlyErr
   loadStats, updateStats, EET_WAARSCHUWING, PADDENSTOEL_WAARSCHUWING, ErrorBoundary, cleanEntry, asText, SAFARI_SEIZOEN, huidigSeizoen, SEIZOEN_NAAM, gevaarWaarschuwingen, GEVAAR_SOORTEN,
   normGezond, gezondheidToestand, herfstNotitie, GEZOND_UITLEG,
   giftControle, problemenInTekst, latijnUit, vergelijkBronnen, bouwPlantControles, bouwDierControles, cleanControles, BEKENDE_GIFTIG,
-  loadDiag, logDiag, makeDiagExport, DIAG_KEY, diagVoorScan, plantNetZiekteItems, plantNetFoutTekst, scherpteScore, filterScans, isGiftigeScan };
+  loadDiag, logDiag, makeDiagExport, DIAG_KEY, diagVoorScan, plantNetZiekteItems, plantNetFoutTekst, scherpteScore, filterScans, isGiftigeScan,
+  loadWachtrij, saveWachtrij, LS_WACHTRIJ, cleanKenmerken, cleanDubbelgangers, dubbelgangersVoor, BEKENDE_DUBBELGANGERS };
 `;
 const entry = path.join(BUILD_DIR, "entry.js");
 fs.writeFileSync(entry, src + "\n" + FOOTER);
@@ -1822,6 +1823,137 @@ test("O2 zoeken en filteren in Geschiedenis en Mijn Album", "scan", async () => 
   click("Menu");
   click("Mijn Album");
   ok(hasText("Madeliefje") && hasText("Taxus") && hasText("Rode vos"), "filter en zoektekst resetten bij opnieuw openen van Album");
+});
+
+// =====================================================================================
+// P. NIEUW: wachtrij voor later (#1), dubbelgangers (#4), 3 kenmerken (#5), offline PWA (#3)
+// =====================================================================================
+test("P1 foto bewaren voor later (zelf kiezen wanneer te scannen, offline banner)", "scan", async () => {
+  const { App, T } = fresh();
+  // Unit-check wachtrij helpers
+  eq(T.loadWachtrij().length, 0, "lege wachtrij");
+  eq(T.saveWachtrij([{ id: 1, image: "data:image/png;base64,AA", date: "01/01/2026" }]).length, 1, "saveWachtrij bewaart geldig item");
+  localStorage.setItem(T.LS_WACHTRIJ, JSON.stringify(["kapot", [], { id: 2, image: "niet-geldig" }, { id: 3, image: "data:image/png;base64,BB" }]));
+  eq(T.loadWachtrij().length, 1, "loadWachtrij filtert kapotte items weg");
+  localStorage.clear();
+
+  // Simuleer offline melding via navigator.onLine
+  const origDesc = Object.getOwnPropertyDescriptor(window.navigator, "onLine");
+  Object.defineProperty(window.navigator, "onLine", { value: false, configurable: true });
+  try {
+    setKeys({ gemini: "K" });
+    mount(App);
+    ok(hasText("Geen internet") && hasText("werken gewoon offline"), "offline-melding zichtbaar op startscherm");
+    global.__net.handler = () => ({ throw: new TypeError("Failed to fetch") });
+    uploadFile(0);
+    await waitText("Geen internetverbinding", 6000);
+    ok(hasText("Bewaar foto voor later"), "knop 'Bewaar foto voor later' verschijnt na netwerkfout");
+    const callsVoor = geminiCalls();
+    click("Bewaar foto voor later");
+    await waitText("Foto bewaard voor later");
+    eq(geminiCalls(), callsVoor, "bewaren doet geen automatische AI-aanroep");
+    eq(JSON.parse(localStorage.getItem(T.LS_WACHTRIJ)).length, 1, "foto bewaard in localStorage wachtrij");
+    ok(hasText("Bewaard voor later (1)"), "teller op startscherm toont 1");
+
+    // Open wachtrij en kies zelf om als plant te scannen zodra er weer bereik is
+    click("Bewaard voor later (1)");
+    ok(hasText("Scan als plant") && hasText("Scan als dier"), "beide scanknoppen zichtbaar");
+    global.__net.handler = () => gemOk(PLANT);
+    click("Scan als plant");
+    await waitText("Madeliefje");
+    eq(JSON.parse(localStorage.getItem(T.LS_WACHTRIJ)).length, 0, "foto verdwijnt uit wachtrij na geslaagde scan");
+
+    // Proactief bewaren uit galerij binnen wachtrij zonder API-aanroep
+    click("Terug");
+    ok(hasText("Bewaard voor later (0)"), "teller terug op 0");
+    click("Bewaard voor later (0)");
+    const callsVoorUpload = geminiCalls();
+    const qInput = document.querySelector('input[type="file"]');
+    fireEvent.change(qInput, { target: { files: [new File(["x"], "bos.png", { type: "image/png" })] } });
+    await waitText("Foto toegevoegd");
+    eq(geminiCalls(), callsVoorUpload, "galerijfoto bewaren roept geen AI aan");
+    eq(JSON.parse(localStorage.getItem(T.LS_WACHTRIJ)).length, 1, "galerijfoto staat in wachtrij");
+    window.confirm = () => true;
+    const delBtn = document.querySelector('button[aria-label="Verwijder bewaarde foto"]');
+    ok(!!delBtn, "verwijderknop zichtbaar bij bewaarde foto");
+    fireEvent.click(delBtn);
+    eq(JSON.parse(localStorage.getItem(T.LS_WACHTRIJ)).length, 0, "bewaarde foto kan verwijderd worden");
+    ok(hasText("Nog geen foto's bewaard voor later."), "lege wachtrij melding");
+  } finally {
+    if (origDesc) Object.defineProperty(window.navigator, "onLine", origDesc);
+    else delete window.navigator.onLine;
+  }
+});
+
+test("P2 dubbelgangers en 3 kenmerken (plant, dier, prompts en voorlezen)", "scan", async () => {
+  const { T } = fresh();
+  eq(T.cleanKenmerken(null).length, 0, "cleanKenmerken veilig bij null");
+  eq(T.cleanKenmerken(["  Een ", "een", "Twee", "Drie", "Vier"]).join("|"), "Een|Twee|Drie", "cleanKenmerken max 3 en geen dubbels");
+  eq(T.cleanDubbelgangers([{ naam: "A", verschil: "v1" }, { naam: "a", verschil: "v2" }, { naam: "" }, "B"]).length, 2, "cleanDubbelgangers ontdubbelt en filtert leeg");
+  const das = T.dubbelgangersVoor("Daslook", [{ naam: "Lelietje-van-dalen", verschil: "dup" }, { naam: "Bieslook", verschil: "Ronde sprieten" }]);
+  ok(das.some((d) => /Lelietje-van-dalen/.test(d.naam)) && das.some((d) => /Herfsttijloos/.test(d.naam)) && das.some((d) => /Bieslook/.test(d.naam)), "daslook toont vaste veiligheids-dubbelgangers + unieke AI-aanvulling");
+  eq(das.length, 3, "dubbelgangers max 3 en geen dubbele lelietje-van-dalen");
+  ok(T.dubbelgangersVoor("Dovenetel", []).some((d) => /Brandnetel/.test(d.naam)), "dovenetel herkent brandnetel");
+  ok(T.dubbelgangersVoor("Wilde peen", []).some((d) => /scheerling/i.test(d.naam)), "wilde peen waarschuwt voor scheerling");
+
+  // Plantscan met kenmerken & dubbelgangers
+  const r = fresh();
+  setKeys({ gemini: "K" });
+  mount(r.App);
+  global.__net.handler = () => gemOk({
+    ...PLANT,
+    kenmerken: ["Witte straalbloemen", "Geel hart", "Rozet op de grond"],
+    dubbelgangers: [{ naam: "Witte klaver", verschil: "Klaver heeft klaverblaadjes." }],
+  });
+  uploadFile(0);
+  await waitText("Madeliefje");
+  const plantPrompt = JSON.parse(global.__net.calls.find((c) => isGemini(c.url)).opts.body).prompt;
+  ok(plantPrompt.includes('"kenmerken"') && plantPrompt.includes('"dubbelgangers"'), "plantprompt vraagt kenmerken en dubbelgangers");
+  ok(hasText("Zo herken je hem zelf") && hasText("Witte straalbloemen") && hasText("Geel hart") && hasText("Rozet op de grond"), "3 kenmerken zichtbaar bij plant");
+  ok(hasText("Lijkt sterk op...") && hasText("Kamille & margriet") && hasText("Witte klaver"), "dubbelgangers zichtbaar bij plant");
+  const gesproken = T.resultText({ ...PLANT, type: "plant", kenmerken: ["Witte straalbloemen"], dubbelgangers: [{ naam: "Witte klaver", verschil: "Klaverblaadjes" }] });
+  ok(gesproken.includes("Zo herken je hem zelf") && gesproken.includes("Lijkt sterk op"), "voorleestekst bevat kenmerken en dubbelgangers");
+
+  // Dierscan met kenmerken & dubbelgangers
+  const r2 = fresh();
+  setKeys({ gemini: "K" });
+  mount(r2.App);
+  global.__net.handler = () => gemOk({
+    ...ANIMAL,
+    kenmerken: ["Rode vacht", "Dikke staart met witte punt", "Zwarte oortips"],
+    dubbelgangers: [{ naam: "Jakhals", verschil: "Heeft langere poten en geen witte staartpunt." }],
+  });
+  uploadFile(1);
+  await waitText("Rode vos");
+  const animalPrompt = JSON.parse(global.__net.calls.find((c) => isGemini(c.url)).opts.body).prompt;
+  ok(animalPrompt.includes('"kenmerken"') && animalPrompt.includes('"dubbelgangers"'), "dierprompt vraagt kenmerken en dubbelgangers");
+  ok(hasText("Zo herken je hem zelf") && hasText("Dikke staart met witte punt"), "kenmerken zichtbaar bij dier");
+  ok(hasText("Lijkt sterk op...") && hasText("Jakhals"), "dubbelgangers zichtbaar bij dier");
+});
+
+test("P3 PWA-bestanden voor offline gebruik (manifest, service worker, iconen)", "controle", () => {
+  const root = path.resolve(path.dirname(APP_PATH), "..");
+  const pub = path.join(root, "public");
+  const manifestPath = path.join(pub, "manifest.json");
+  ok(fs.existsSync(manifestPath), "public/manifest.json bestaat");
+  const mf = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  eq(mf.start_url, "./", "manifest gebruikt relatieve start_url");
+  eq(mf.display, "standalone", "manifest opent als app (standalone)");
+  ok(Array.isArray(mf.icons) && mf.icons.length >= 2, "manifest heeft minstens 2 iconen");
+  for (const icoon of ["icon-192.png", "icon-512.png", "apple-touch-icon.png"]) {
+    const p = path.join(pub, icoon);
+    ok(fs.existsSync(p), icoon + " bestaat");
+    const hdr = fs.readFileSync(p).slice(0, 4);
+    eq([...hdr].join(","), "137,80,78,71", icoon + " is geldige PNG");
+  }
+  const swPath = path.join(pub, "sw.js");
+  ok(fs.existsSync(swPath), "public/sw.js bestaat");
+  const sw = fs.readFileSync(swPath, "utf8");
+  ok(sw.includes("self.location.origin") && sw.includes("./index.html"), "service worker blijft same-origin en heeft offline fallback");
+  const idxHtml = fs.readFileSync(path.join(pub, "index.html"), "utf8");
+  ok(idxHtml.includes("manifest.json") && idxHtml.includes("apple-touch-icon.png"), "index.html verwijst naar manifest en apple-touch-icon");
+  const idxJs = fs.readFileSync(path.join(root, "src", "index.js"), "utf8");
+  ok(idxJs.includes("serviceWorker") && idxJs.includes("./sw.js"), "src/index.js registreert service worker veilig");
 });
 
 function makeBackupText() { try { return localStorage.getItem("plantscanner_history") ? JSON.stringify({ app: "NatuurScanner", versie: 1, scans: JSON.parse(localStorage.getItem("plantscanner_history")) }) : "[]"; } catch (e) { return "[]"; } }

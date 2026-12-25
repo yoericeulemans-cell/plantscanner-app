@@ -9,3 +9,12 @@ root.render(
     <App />
   </React.StrictMode>
 );
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    try {
+      const swUrl = new URL("./sw.js", window.location.href).href;
+      navigator.serviceWorker.register(swUrl).catch(() => {});
+    } catch (e) {}
+  });
+}
