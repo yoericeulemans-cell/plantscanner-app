@@ -997,19 +997,95 @@ function cleanEntry(e) {
   if ("controles" in o) o.controles = cleanControles(o.controles);
   return o;
 }
+/* ============ PRIVACYVEILIGE FOUTMELDINGEN NAAR DE MAKER ============ */
+const MELDING_COOLDOWN_MS = 60000;
+let LAATSTE_AUTO_MELDING = 0;
+function getAlertTopic() {
+  try {
+    /* eslint-disable-next-line no-undef */
+    return String((typeof process !== "undefined" && process.env && process.env.REACT_APP_ALERT_TOPIC) || "").trim();
+  } catch (e) {
+    return "";
+  }
+}
+function resetMeldingCooldown() {
+  LAATSTE_AUTO_MELDING = 0;
+}
+function schoonFoutTekst(txt) {
+  return String(txt || "")
+    .replace(/AIza[A-Za-z0-9_-]{10,}/g, "[VERBORGEN]")
+    .replace(/sk-[A-Za-z0-9]{10,}/g, "[VERBORGEN]")
+    .replace(/2b10[A-Za-z0-9]{10,}/g, "[VERBORGEN]")
+    .replace(/api-key=[^&\s"']+/gi, "api-key=[VERBORGEN]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [VERBORGEN]")
+    .trim()
+    .slice(0, 220);
+}
+async function meldFout(type, detail, opties = {}) {
+  const topic = String(opties.topic || getAlertTopic() || "").trim();
+  if (!topic) return { ok: false, reden: "geen-kanaal" };
+  if (opties.auto) {
+    const nu = Date.now();
+    if (nu - LAATSTE_AUTO_MELDING < MELDING_COOLDOWN_MS) return { ok: false, reden: "pauze" };
+    LAATSTE_AUTO_MELDING = nu;
+  }
+  const host = typeof window !== "undefined" && window.location ? window.location.host : "onbekend";
+  const body = [
+    "Versie: " + APP_VERSIE,
+    "Site: " + host,
+    "Type: " + String(type || "Foutmelding"),
+    "Details: " + schoonFoutTekst(detail),
+  ].join("\n");
+  const title = type === "App-crash" ? "NatuurScanner: App-crash" : "NatuurScanner: Foutmelding";
+  try {
+    const res = await fetch("https://ntfy.sh/" + encodeURIComponent(topic), {
+      method: "POST",
+      headers: {
+        Title: title,
+        Priority: opties.auto ? "high" : "default",
+        Tags: "warning,herb",
+      },
+      body,
+    });
+    return { ok: !!(res && res.ok) };
+  } catch (e) {
+    return { ok: false, reden: "netwerk" };
+  }
+}
+
 class ErrorBoundary extends React.Component {
-  constructor(props) { super(props); this.state = { fout: null, poging: 0 }; }
-  static getDerivedStateFromError(fout) { return { fout }; }
-  componentDidCatch(fout, info) { try { console.error("NatuurScanner fout:", fout, info && info.componentStack); } catch (e) { /* niets */ } }
+  constructor(props) { super(props); this.state = { fout: null, poging: 0, gemeld: "" }; }
+  static getDerivedStateFromError(fout) { return { fout, gemeld: "" }; }
+  componentDidCatch(fout, info) {
+    try { console.error("NatuurScanner fout:", fout, info && info.componentStack); } catch (e) { /* niets */ }
+    meldFout("App-crash", String(fout && fout.message ? fout.message : fout), { auto: true }).catch(() => {});
+  }
   render() {
     if (this.state.fout) {
+      const msg = String(this.state.fout && this.state.fout.message ? this.state.fout.message : this.state.fout);
+      const heeftKanaal = !!getAlertTopic();
       return (
         <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", padding: 24, background: "#0f3d4a", color: "#fff", fontFamily: "sans-serif" }}>
           <div style={{ fontSize: 56 }}>😕</div>
           <div style={{ fontSize: 24, fontWeight: 800, margin: "12px 0" }}>Oeps, er ging iets mis</div>
           <div style={{ maxWidth: 420, lineHeight: 1.6, marginBottom: 20 }}>Geen paniek: je scans zijn nog bewaard. Ga terug naar het startscherm en probeer het opnieuw.</div>
-          <button style={{ padding: "16px 28px", borderRadius: 18, border: "none", background: "#2ecc71", color: "#fff", fontSize: 18, fontWeight: 800, cursor: "pointer" }} onClick={() => this.setState({ fout: null, poging: this.state.poging + 1 })}>🏠 Terug naar start</button>
-          <details style={{ marginTop: 20, opacity: 0.7, maxWidth: 420 }}><summary>Technische details (voor de leerkracht)</summary><div style={{ fontSize: 12, marginTop: 8, wordBreak: "break-word" }}>{String(this.state.fout && this.state.fout.message ? this.state.fout.message : this.state.fout)}</div></details>
+          <button style={{ padding: "16px 28px", borderRadius: 18, border: "none", background: "#2ecc71", color: "#fff", fontSize: 18, fontWeight: 800, cursor: "pointer" }} onClick={() => this.setState({ fout: null, poging: this.state.poging + 1, gemeld: "" })}>🏠 Terug naar start</button>
+          {heeftKanaal && (
+            <button
+              type="button"
+              disabled={this.state.gemeld.startsWith("✅")}
+              style={{ marginTop: 12, padding: "12px 22px", borderRadius: 16, border: "1px solid rgba(255,255,255,0.4)", background: "rgba(255,255,255,0.12)", color: "#fff", fontSize: 15, fontWeight: 700, cursor: "pointer" }}
+              onClick={() => {
+                meldFout("Crash-melding", msg, { auto: false }).then((r) => {
+                  this.setState({ gemeld: r.ok ? "✅ Melding verstuurd naar de maker! Bedankt." : "⚠️ Melden mislukt (controleer internet)." });
+                });
+              }}
+            >
+              📣 Probleem melden
+            </button>
+          )}
+          {this.state.gemeld && <div style={{ marginTop: 10, fontSize: 14 }}>{this.state.gemeld}</div>}
+          <details style={{ marginTop: 20, opacity: 0.7, maxWidth: 420 }}><summary>Technische details (voor de leerkracht)</summary><div style={{ fontSize: 12, marginTop: 8, wordBreak: "break-word" }}>{msg}</div></details>
         </div>
       );
     }
@@ -1436,6 +1512,7 @@ function AppInner() {
   const [toonSleutels, setToonSleutels] = useState(false);
   const [sleutelTest, setSleutelTest] = useState(null);
   const [backupBericht, setBackupBericht] = useState("");
+  const [foutGemeld, setFoutGemeld] = useState("");
   const [diagBericht, setDiagBericht] = useState("");
   const [diagTeller, setDiagTeller] = useState(0);
   const [opslagVol, setOpslagVol] = useState(false);
@@ -1799,6 +1876,7 @@ function AppInner() {
 
   const processImage = async (dataUrl, mode) => {
     setError("");
+    setFoutGemeld("");
     setShowErrorDetails(false);
     setScreen("loading");
     setLoadingMsg("Analyseren...");
@@ -2313,6 +2391,23 @@ function AppInner() {
             <div style={{ background: "rgba(231, 76, 60, 0.9)", color: "#fff", padding: "16px", borderRadius: "16px", marginBottom: "20px", textAlign: "center", fontWeight: "bold" }}>
               <div>⚠️ {friendlyErrorMessage(error)}</div>
               <VoorleesKnop text={friendlyErrorMessage(error)} label="Lees voor" />
+              {getAlertTopic() && (
+                <div style={{ marginTop: 10 }}>
+                  <button
+                    type="button"
+                    disabled={foutGemeld.startsWith("✅")}
+                    onClick={() => {
+                      meldFout("Foutmelding", error, { auto: false }).then((r) => {
+                        setFoutGemeld(r.ok ? "✅ Melding verstuurd naar de maker! Bedankt." : "⚠️ Melden mislukt (controleer internet).");
+                      });
+                    }}
+                    style={{ background: "rgba(255,255,255,0.18)", border: "1px solid rgba(255,255,255,0.45)", color: "#fff", borderRadius: 12, padding: "9px 14px", fontSize: 14, fontWeight: 700, cursor: "pointer" }}
+                  >
+                    📣 Probleem melden
+                  </button>
+                  {foutGemeld && <div style={{ marginTop: 6, fontSize: 13, fontWeight: 600 }}>{foutGemeld}</div>}
+                </div>
+              )}
               <button
                 onClick={() => setShowErrorDetails(!showErrorDetails)}
                 style={{ background: "none", border: "none", color: "rgba(255,255,255,0.85)", fontSize: 12, fontWeight: 400, textDecoration: "underline", cursor: "pointer", marginTop: 8, padding: 0 }}
@@ -2597,6 +2692,7 @@ function AppInner() {
               <div>• Bij een scan gaat de foto naar Google Gemini (via een doorgeefluik). Alleen als je een PlantNet- of Plant.id-sleutel invult, gaat de foto ook naar die dienst. Hun eigen regels gelden dan. Bij de gratis versie van Gemini kan Google gegevens gebruiken om zijn producten te verbeteren, dus scan geen privéfoto's.</div>
               <div>• Je sleutels, geschiedenis en album blijven op dit toestel in de browser.</div>
               <div>• De klassikale teller (Firebase) stuurt alleen een tijdstip, geen foto's, en enkel als daar een URL is ingevuld.</div>
+              <div>• Bij een onverwachte crash of als je op "Probleem melden" tikt, wordt alleen een korte technische foutmelding (zonder foto's of sleutels) naar de maker gestuurd om het probleem op te lossen.</div>
               <div>• De uitkomst is een inschatting. Eet of gebruik nooit iets alleen omdat de app het zegt.</div>
             </div>
           </div>

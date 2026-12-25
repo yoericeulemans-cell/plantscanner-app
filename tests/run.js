@@ -26,7 +26,8 @@ export const __T = { APP_VERSIE, ALL_QUIZ_QUESTIONS, SAFARI_MISSIES, friendlyErr
   loadStats, updateStats, EET_WAARSCHUWING, PADDENSTOEL_WAARSCHUWING, ErrorBoundary, cleanEntry, asText, SAFARI_SEIZOEN, huidigSeizoen, SEIZOEN_NAAM, gevaarWaarschuwingen, GEVAAR_SOORTEN,
   normGezond, gezondheidToestand, herfstNotitie, GEZOND_UITLEG,
   giftControle, problemenInTekst, latijnUit, vergelijkBronnen, bouwPlantControles, bouwDierControles, cleanControles, BEKENDE_GIFTIG,
-  loadDiag, logDiag, makeDiagExport, DIAG_KEY, diagVoorScan, plantNetZiekteItems, plantNetFoutTekst, scherpteScore };
+  loadDiag, logDiag, makeDiagExport, DIAG_KEY, diagVoorScan, plantNetZiekteItems, plantNetFoutTekst, scherpteScore,
+  schoonFoutTekst, meldFout, getAlertTopic, resetMeldingCooldown };
 `;
 const entry = path.join(BUILD_DIR, "entry.js");
 fs.writeFileSync(entry, src + "\n" + FOOTER);
@@ -1705,6 +1706,65 @@ for (const seed of SEEDS) {
     console.log(`   (zaad ${seed}: schermen/onderdelen gezien: ${[...gezien].join(", ")})`);
   });
 }
+// =====================================================================================
+// Q. NIEUW: bewaking (health-check.yml) en privacyveilige foutmeldingen naar maker
+// =====================================================================================
+test("Q1 foutmeldingen naar maker (privacy-filter, crash-melding, knop en anti-spam)", "scan", async () => {
+  const { T, App } = fresh();
+  const vies = "Fout AIzaSy1234567890abcdef sk-1234567890abcdef 2b10abcdef1234567890 api-key=GEHEIM123 Bearer tok999";
+  const schoon = T.schoonFoutTekst(vies);
+  ok(!/AIzaSy|sk-123|2b10ab|GEHEIM123|tok999/.test(schoon), "schoonFoutTekst verwijdert alle geheime sleutels");
+  ok(schoon.includes("[VERBORGEN]"), "vervangen door [VERBORGEN]");
+
+  // Bewakingsworkflow op schijf controleren
+  const root = path.resolve(path.dirname(APP_PATH), "..");
+  const wfPath = path.join(root, ".github", "workflows", "health-check.yml");
+  ok(fs.existsSync(wfPath), "health-check.yml bestaat");
+  const wf = fs.readFileSync(wfPath, "utf8");
+  ok(wf.includes("schedule:") && wf.includes("natuurscanner.pages.dev") && wf.includes("workers.dev/gemini") && wf.includes("NTFY_TOPIC"), "health-check.yml controleert main + Worker en gebruikt NTFY_TOPIC");
+
+  const origTopic = process.env.REACT_APP_ALERT_TOPIC;
+  process.env.REACT_APP_ALERT_TOPIC = "test-kanaal-123";
+  T.resetMeldingCooldown();
+  try {
+    const ntfyCalls = () => global.__net.calls.filter((c) => c.url.includes("ntfy.sh/test-kanaal-123"));
+    global.__net.handler = (u) => (u.includes("ntfy.sh/") ? { status: 200, text: "ok" } : { throw: new TypeError("Failed to fetch") });
+
+    // Directe meldFout + anti-spam (tweede auto-melding binnen 60s overgeslagen)
+    const r1 = await T.meldFout("App-crash", "Crash met api-key=GEHEIM123", { auto: true });
+    eq(r1.ok, true, "eerste automatische melding verstuurd");
+    const r2 = await T.meldFout("App-crash", "Tweede crash", { auto: true });
+    eq(r2.ok, false, "tweede automatische melding binnen pauze overgeslagen (anti-spam)");
+    eq(ntfyCalls().length, 1, "precies 1 ntfy POST verstuurd");
+    ok(!ntfyCalls()[0].opts.body.includes("GEHEIM123") && ntfyCalls()[0].opts.body.includes("[VERBORGEN]"), "verzonden melding bevat geen geheimen");
+
+    // ErrorBoundary auto-melding + knop
+    T.resetMeldingCooldown();
+    const voorEb = ntfyCalls().length;
+    const Boom = () => { throw new Error("test-crash"); };
+    render(React.createElement(T.ErrorBoundary, null, React.createElement(Boom)));
+    await waitFor(() => { if (ntfyCalls().length !== voorEb + 1) throw new Error("geen crash-melding"); });
+    ok(ntfyCalls()[voorEb].opts.body.includes("test-crash"), "ErrorBoundary stuurt automatische crash-melding");
+    ok(hasText("Probleem melden"), "ErrorBoundary toont 'Probleem melden' knop");
+    cleanup();
+
+    // Startscherm foutvak -> knop 'Probleem melden'
+    const voorHome = ntfyCalls().length;
+    setKeys({ gemini: "K" });
+    mount(App);
+    uploadFile(0);
+    await waitText("Geen internetverbinding", 6000);
+    ok(hasText("Probleem melden"), "foutvak op startscherm toont 'Probleem melden'");
+    click("Probleem melden");
+    await waitText("Melding verstuurd naar de maker");
+    eq(ntfyCalls().length, voorHome + 1, "klik op 'Probleem melden' stuurt precies 1 melding");
+  } finally {
+    if (origTopic === undefined) delete process.env.REACT_APP_ALERT_TOPIC;
+    else process.env.REACT_APP_ALERT_TOPIC = origTopic;
+    T.resetMeldingCooldown();
+  }
+});
+
 function makeBackupText() { try { return localStorage.getItem("plantscanner_history") ? JSON.stringify({ app: "NatuurScanner", versie: 1, scans: JSON.parse(localStorage.getItem("plantscanner_history")) }) : "[]"; } catch (e) { return "[]"; } }
 
 // =====================================================================================
@@ -1718,7 +1778,7 @@ function makeBackupText() { try { return localStorage.getItem("plantscanner_hist
     const b0 = boundaryTeller();
     let err = null;
     try { await t.fn(); } catch (e) { err = e; }
-    if (!err && !/^G4/.test(t.name) && (boundaryTeller() > b0 || hasText("Oeps, er ging iets mis"))) { failed.push(`${t.name}: het foutscherm (ErrorBoundary) sloeg toe: een onderdeel van de app crashte`); console.log("   ✗ " + failed[failed.length - 1]); }
+    if (!err && !/^(G4|Q1)/.test(t.name) && (boundaryTeller() > b0 || hasText("Oeps, er ging iets mis"))) { failed.push(`${t.name}: het foutscherm (ErrorBoundary) sloeg toe: een onderdeel van de app crashte`); console.log("   ✗ " + failed[failed.length - 1]); }
     const good = !err && failed.length === before;
     if (err && process.env.DEBUG) console.log("   STACK:", String(err.stack).split("\n").slice(0, 8).join(" | ").slice(0, 900));
     if (err && process.env.DEBUG) { console.log("   DOM:", body().slice(0, 500)); console.log("   GESPROKEN:", speech.spoken.length, JSON.stringify(speech.spoken.map((u) => u.text.slice(0, 40)).slice(0, 40))); }
