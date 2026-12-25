@@ -26,7 +26,7 @@ export const __T = { APP_VERSIE, ALL_QUIZ_QUESTIONS, SAFARI_MISSIES, friendlyErr
   loadStats, updateStats, EET_WAARSCHUWING, PADDENSTOEL_WAARSCHUWING, ErrorBoundary, cleanEntry, asText, SAFARI_SEIZOEN, huidigSeizoen, SEIZOEN_NAAM, gevaarWaarschuwingen, GEVAAR_SOORTEN,
   normGezond, gezondheidToestand, herfstNotitie, GEZOND_UITLEG,
   giftControle, problemenInTekst, latijnUit, vergelijkBronnen, bouwPlantControles, bouwDierControles, cleanControles, BEKENDE_GIFTIG,
-  loadDiag, logDiag, makeDiagExport, DIAG_KEY, diagVoorScan, plantNetZiekteItems, plantNetFoutTekst, scherpteScore };
+  loadDiag, logDiag, makeDiagExport, DIAG_KEY, diagVoorScan, plantNetZiekteItems, plantNetFoutTekst, scherpteScore, filterScans, isGiftigeScan };
 `;
 const entry = path.join(BUILD_DIR, "entry.js");
 fs.writeFileSync(entry, src + "\n" + FOOTER);
@@ -1705,6 +1705,125 @@ for (const seed of SEEDS) {
     console.log(`   (zaad ${seed}: schermen/onderdelen gezien: ${[...gezien].join(", ")})`);
   });
 }
+// =====================================================================================
+// O. NIEUW: notitie / vindplaats per scan en zoeken / filteren in geschiedenis & album
+// =====================================================================================
+test("O1 notitie / vindplaats: opslaan, voorlezen, overzicht en back-up", "scan", async () => {
+  const { T } = fresh();
+  eq(T.cleanEntry({ id: 1, name: "Roos", type: "plant", notitie: { plek: "Tuin" } }).notitie, "Tuin", "cleanEntry zet notitie om naar tekst");
+  const r = fresh();
+  localStorage.setItem("natuurscanner_voorlezen", "1");
+  setKeys({ gemini: "K" });
+  mount(r.App);
+  global.__net.handler = () => gemOk(PLANT);
+  uploadFile(0);
+  await waitText("Madeliefje");
+  await waitFor(() => { if (speech.spoken.length === 0) throw new Error("nog niet voorgelezen"); });
+  const gesprokenVoor = speech.spoken.length;
+  const noteInput = document.querySelector('input[aria-label="Notitie of vindplaats"]');
+  ok(!!noteInput, "notitie-invoerveld aanwezig op resultaatscherm");
+  fireEvent.change(noteInput, { target: { value: "Bij de vijver" } });
+  ok(hasText("Automatisch bewaard"), "bevestiging dat notitie automatisch bewaard is");
+  eq(JSON.parse(localStorage.getItem("plantscanner_history"))[0].notitie, "Bij de vijver", "notitie opgeslagen in localStorage");
+  eq(speech.spoken.length, gesprokenVoor, "notitie typen start het voorlezen niet opnieuw");
+  ok(T.resultText({ ...PLANT, type: "plant", notitie: "Bij de vijver" }).includes("Notitie: Bij de vijver."), "resultText bevat de notitie");
+  fireEvent.change(noteInput, { target: { value: "A".repeat(250) } });
+  eq(JSON.parse(localStorage.getItem("plantscanner_history"))[0].notitie.length, 200, "notitie wordt beperkt tot 200 tekens");
+  fireEvent.change(noteInput, { target: { value: "Bij de vijver" } });
+  click("Terug");
+  click("Geschiedenis");
+  ok(hasText("📝 Bij de vijver"), "notitie zichtbaar in Geschiedenis");
+  click("Back-up opslaan");
+  const backupTekst = await new Promise((res) => { const fr = new window.FileReader(); fr.onload = () => res(fr.result); fr.readAsText(global.__lastBlob); });
+  ok(backupTekst.includes("Bij de vijver"), "notitie zit in de back-up");
+  click("Menu");
+  click("Mijn Album");
+  ok(hasText("📝 Bij de vijver"), "notitie zichtbaar in Mijn Album");
+  // Herstel uit back-up op een schone opslag
+  const r2 = fresh();
+  mount(r2.App);
+  click("Geschiedenis");
+  const fileInput = document.querySelector('input[type="file"]');
+  fireEvent.change(fileInput, { target: { files: [new File([backupTekst], "b.json", { type: "application/json" })] } });
+  await waitText("1 scans toegevoegd");
+  ok(hasText("📝 Bij de vijver"), "notitie blijft behouden na back-up laden");
+  // Ook bij een dierscan
+  const r3 = fresh();
+  setKeys({ gemini: "K" });
+  mount(r3.App);
+  global.__net.handler = () => gemOk(ANIMAL);
+  uploadFile(1);
+  await waitText("Rode vos");
+  const animalNote = document.querySelector('input[aria-label="Notitie of vindplaats"]');
+  fireEvent.change(animalNote, { target: { value: "In het bos" } });
+  eq(JSON.parse(localStorage.getItem("plantscanner_history"))[0].notitie, "In het bos", "notitie bij dier opgeslagen");
+  click("Terug");
+  click("Geschiedenis");
+  ok(hasText("📝 In het bos"), "notitie bij dier zichtbaar in Geschiedenis");
+});
+
+test("O2 zoeken en filteren in Geschiedenis en Mijn Album", "scan", async () => {
+  const { T } = fresh();
+  const img = "data:image/png;base64,AAAA";
+  const hist = [
+    seedEntry({ id: 3, name: "Madeliefje", type: "plant", image: img, giftigheid: { mens: "niet", dier: "niet" }, notitie: "Achtertuin" }),
+    seedEntry({ id: 2, name: "Taxus", type: "plant", image: img, giftigheid: { mens: "sterk", dier: "sterk" }, notitie: "Bij de kerk" }),
+    seedEntry({ id: 1, name: "Rode vos", type: "animal", image: img, scientificName: "Vulpes vulpes", notitie: "Bosrand" }),
+  ];
+  // Unit-controles op filterScans en isGiftigeScan
+  eq(T.filterScans(null, "a", "plant").length, 0, "filterScans veilig bij null");
+  eq(T.filterScans(["kapot", null, {}], "", "alle").length, 1, "filterScans negeert niet-objecten");
+  eq(T.isGiftigeScan(hist[0]), false, "niet-giftige plant");
+  eq(T.isGiftigeScan(hist[1]), true, "giftige plant op giftigheid");
+  eq(T.isGiftigeScan(hist[2]), false, "dier is geen giftige plant");
+  eq(T.isGiftigeScan({ name: "Reuzenberenklauw", type: "plant" }), true, "gevaarlijke soort herkend op naam");
+  eq(T.filterScans(hist, "", "plant").length, 2, "filter plant");
+  eq(T.filterScans(hist, "", "animal").length, 1, "filter dier");
+  eq(T.filterScans(hist, "", "giftig").map((x) => x.name).join(), "Taxus", "filter giftig");
+  eq(T.filterScans(hist, "KERK", "alle").map((x) => x.name).join(), "Taxus", "zoeken in notitie (hoofdletterongevoelig)");
+  eq(T.filterScans(hist, "vulpes", "alle").map((x) => x.name).join(), "Rode vos", "zoeken op wetenschappelijke naam");
+
+  // UI-controles in Geschiedenis
+  const r = fresh();
+  localStorage.setItem("plantscanner_history", JSON.stringify(hist));
+  mount(r.App);
+  click("Geschiedenis");
+  ok(hasText("Madeliefje") && hasText("Taxus") && hasText("Rode vos"), "alle 3 scans zichtbaar");
+  click("🌿 Planten");
+  ok(hasText("Madeliefje") && hasText("Taxus") && !hasText("Rode vos") && hasText("2 van 3 getoond"), "filter Planten");
+  click("🦋 Dieren");
+  ok(hasText("Rode vos") && !hasText("Madeliefje") && !hasText("Taxus") && hasText("1 van 3 getoond"), "filter Dieren");
+  click("⚠️ Giftig");
+  ok(hasText("Taxus") && !hasText("Madeliefje") && !hasText("Rode vos") && hasText("1 van 3 getoond"), "filter Giftig");
+  click("Alles");
+  const zoekInput = () => document.querySelector('input[aria-label="Zoek in scans"]');
+  fireEvent.change(zoekInput(), { target: { value: "kerk" } });
+  ok(hasText("Taxus") && !hasText("Madeliefje") && !hasText("Rode vos"), "zoeken op notitie 'kerk'");
+  fireEvent.change(zoekInput(), { target: { value: "vulpes" } });
+  ok(hasText("Rode vos") && !hasText("Madeliefje") && !hasText("Taxus"), "zoeken op 'vulpes'");
+  const wisKnop = document.querySelector('button[aria-label="Wis zoektekst"]');
+  ok(!!wisKnop, "wisknop zichtbaar wanneer zoektekst ingevuld is");
+  fireEvent.click(wisKnop);
+  ok(hasText("Madeliefje") && hasText("Taxus") && hasText("Rode vos"), "wis zoektekst toont alles weer");
+  fireEvent.change(zoekInput(), { target: { value: "bestaatniet999" } });
+  ok(hasText("Geen resultaten voor dit filter."), "melding bij lege filteruitslag");
+  click("Wis filter");
+  ok(hasText("Madeliefje") && hasText("Taxus") && hasText("Rode vos"), "Wis filter herstelt alle scans");
+
+  // UI-controles in Mijn Album
+  click("Menu");
+  click("Mijn Album");
+  ok(hasText("3 soorten ontdekt"), "album teller toont alle 3 soorten");
+  click("⚠️ Giftig");
+  ok(hasText("Taxus") && !hasText("Madeliefje") && !hasText("Rode vos"), "album filter Giftig");
+  click("Alles");
+  fireEvent.change(zoekInput(), { target: { value: "achtertuin" } });
+  ok(hasText("Madeliefje") && !hasText("Taxus") && !hasText("Rode vos"), "album zoeken op notitie 'achtertuin'");
+  click("Menu");
+  click("Mijn Album");
+  ok(hasText("Madeliefje") && hasText("Taxus") && hasText("Rode vos"), "filter en zoektekst resetten bij opnieuw openen van Album");
+});
+
 function makeBackupText() { try { return localStorage.getItem("plantscanner_history") ? JSON.stringify({ app: "NatuurScanner", versie: 1, scans: JSON.parse(localStorage.getItem("plantscanner_history")) }) : "[]"; } catch (e) { return "[]"; } }
 
 // =====================================================================================

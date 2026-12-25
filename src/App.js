@@ -672,6 +672,7 @@ function resultText(r) {
     if (!padd && r.amount) p.push(r.amount);
     if (!padd && r.tip) p.push(`Tip: ${r.tip}`);
   }
+  if (r.notitie) p.push(`Notitie: ${r.notitie}.`);
   return p.join(" ");
 }
 
@@ -983,7 +984,7 @@ function asText(v) {
   if (typeof v === "object") return Object.values(v).map(asText).filter(Boolean).join(" · ");
   return "";
 }
-const TEKST_VELDEN = ["name", "date", "source", "light", "soil", "freq", "amount", "tip", "scientificName", "klasse", "familie", "leefgebied", "leeftijd", "weetje", "gezondheidsopmerking", "verzorgingstip"];
+const TEKST_VELDEN = ["name", "date", "source", "light", "soil", "freq", "amount", "tip", "scientificName", "klasse", "familie", "leefgebied", "leeftijd", "weetje", "gezondheidsopmerking", "verzorgingstip", "notitie"];
 function cleanEntry(e) {
   if (!e || typeof e !== "object") return e;
   const o = { ...e };
@@ -1097,6 +1098,88 @@ function bouwAlbum(list) {
 }
 function albumBadge(n) {
   return n >= 50 ? "🥇 Natuurmeester" : n >= 25 ? "🥈 Natuurkenner" : n >= 10 ? "🥉 Natuurverkenner" : n >= 3 ? "🌱 Beginnende ontdekker" : "";
+}
+const MAX_NOTITIE_LEN = 200;
+function isGiftigeScan(item) {
+  const s = item && item.laatste && typeof item.laatste === "object" ? item.laatste : item;
+  if (!s || typeof s !== "object" || s.type !== "plant") return false;
+  return giftInfo(s.giftigheid).gevaar || gevaarWaarschuwingen(s.name).some((g) => g.ernst === "gevaar");
+}
+function filterScans(lijst, zoek, filter) {
+  const q = String(zoek || "").trim().toLowerCase();
+  const f = filter || "alle";
+  return (Array.isArray(lijst) ? lijst : []).filter((item) => {
+    if (!item || typeof item !== "object") return false;
+    const s = item.laatste && typeof item.laatste === "object" ? item.laatste : item;
+    if (f === "plant" && s.type !== "plant") return false;
+    if (f === "animal" && s.type !== "animal") return false;
+    if (f === "giftig" && !isGiftigeScan(s)) return false;
+    if (!q) return true;
+    const velden = [item.name, s.name, s.scientificName, s.notitie, s.klasse, s.familie];
+    return velden.some((v) => typeof v === "string" && v.toLowerCase().includes(q));
+  });
+}
+const FILTER_OPTIES = [
+  { id: "alle", label: "Alles" },
+  { id: "plant", label: "🌿 Planten" },
+  { id: "animal", label: "🦋 Dieren" },
+  { id: "giftig", label: "⚠️ Giftig" },
+];
+function ZoekFilterBalk({ zoek, onZoek, filter, onFilter, totaal, getoond, inputStyle }) {
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <div style={{ position: "relative", marginBottom: 8 }}>
+        <input
+          type="text"
+          aria-label="Zoek in scans"
+          style={{ ...inputStyle, boxSizing: "border-box", marginBottom: 0, paddingRight: zoek ? 42 : 16 }}
+          value={zoek}
+          onChange={(e) => onZoek(e.target.value)}
+          placeholder="🔍 Zoek op naam of notitie..."
+        />
+        {zoek && (
+          <button
+            type="button"
+            aria-label="Wis zoektekst"
+            onClick={() => onZoek("")}
+            style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", background: "rgba(255,255,255,0.18)", border: "none", color: "#fff", borderRadius: 10, padding: "4px 9px", cursor: "pointer", fontSize: 14, fontWeight: 700 }}
+          >
+            ✕
+          </button>
+        )}
+      </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center" }}>
+        {FILTER_OPTIES.map((opt) => {
+          const actief = filter === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              aria-pressed={actief}
+              onClick={() => onFilter(opt.id)}
+              style={{
+                padding: "8px 12px",
+                borderRadius: 14,
+                border: actief ? "1px solid #2ecc71" : "1px solid rgba(255,255,255,0.2)",
+                background: actief ? "rgba(46, 204, 113, 0.9)" : "rgba(255,255,255,0.1)",
+                color: actief ? "#0b2b1b" : "#fff",
+                fontSize: 14,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+      {(zoek.trim() || filter !== "alle") && (
+        <div style={{ textAlign: "center", fontSize: 13, opacity: 0.75, marginTop: 8 }}>
+          {getoond} van {totaal} getoond
+        </div>
+      )}
+    </div>
+  );
 }
 const STATS_KEY = "natuurscanner_stats";
 function loadStats() {
@@ -1436,6 +1519,8 @@ function AppInner() {
   const [toonSleutels, setToonSleutels] = useState(false);
   const [sleutelTest, setSleutelTest] = useState(null);
   const [backupBericht, setBackupBericht] = useState("");
+  const [zoekTekst, setZoekTekst] = useState("");
+  const [filterType, setFilterType] = useState("alle");
   const [diagBericht, setDiagBericht] = useState("");
   const [diagTeller, setDiagTeller] = useState(0);
   const [opslagVol, setOpslagVol] = useState(false);
@@ -1909,8 +1994,16 @@ function AppInner() {
   useEffect(() => {
     if (screen !== "keys") setToonSleutels(false);
   }, [screen]);
+  const spokenResultRef = useRef("");
   useEffect(() => {
-    if (voorlezen && screen === "result" && result) speak(resultText({ ...result, __kids: kidsMode }));
+    if (!voorlezen || screen !== "result" || !result) {
+      spokenResultRef.current = "";
+      return;
+    }
+    const key = `${result.id ?? ""}:${result.name ?? ""}:${kidsMode ? 1 : 0}`;
+    if (spokenResultRef.current === key) return;
+    spokenResultRef.current = key;
+    speak(resultText({ ...result, __kids: kidsMode }));
   }, [voorlezen, screen, result]);
   useEffect(() => {
     if (!voorlezen) return;
@@ -1977,6 +2070,15 @@ function AppInner() {
       setQuizIndex((idx) => idx + 1);
       setQuizAnswered(null);
     }
+  };
+
+  const updateScanNote = (id, tekst) => {
+    if (id == null) return;
+    const schoon = String(tekst || "").slice(0, MAX_NOTITIE_LEN);
+    const next = history.map((item) => (item.id === id ? { ...item, notitie: schoon } : item));
+    const bewaard = saveHistory(next);
+    setHistory(bewaard);
+    setResult((prev) => (prev && prev.id === id ? { ...prev, notitie: schoon } : prev));
   };
 
   const verwijderUitGeschiedenis = (id) => {
@@ -2364,8 +2466,8 @@ function AppInner() {
             </button>
           )}
 
-          <button style={{ ...t.ghostButton, marginTop: 10 }} onClick={() => { setBackupBericht(""); setScreen("history"); }}>📸 Geschiedenis ({history.length})</button>
-          <button style={t.ghostButton} onClick={() => setScreen("album")}>📖 Mijn Album ({bouwAlbum(history).length})</button>
+          <button style={{ ...t.ghostButton, marginTop: 10 }} onClick={() => { setBackupBericht(""); setZoekTekst(""); setFilterType("alle"); setScreen("history"); }}>📸 Geschiedenis ({history.length})</button>
+          <button style={t.ghostButton} onClick={() => { setZoekTekst(""); setFilterType("alle"); setScreen("album"); }}>📖 Mijn Album ({bouwAlbum(history).length})</button>
           {opslagVol && <div style={{ marginTop: 10, padding: 12, borderRadius: 14, background: "rgba(230,126,34,0.2)", border: "1px solid #e67e22", fontSize: 14 }}>⚠️ De opslag van dit toestel is vol: de oudste scans werden verwijderd. Maak een back-up in Geschiedenis.</div>}
           {kidsMode && (
             <button style={{ ...t.ghostButton, color: "#f1c40f" }} onClick={() => setScreen("quizNiveau")}>🎯 Start Natuur Quiz</button>
@@ -2433,6 +2535,22 @@ function AppInner() {
               </div>)}
             </>
           )}
+
+          <div style={t.card}>
+            <div style={{ fontWeight: 800, marginBottom: 8, color: "#a8e6cf", fontSize: 18 }}>📝 Notitie / vindplaats</div>
+            <input
+              type="text"
+              aria-label="Notitie of vindplaats"
+              maxLength={MAX_NOTITIE_LEN}
+              style={{ ...t.input, boxSizing: "border-box", marginBottom: 6 }}
+              value={result.notitie || ""}
+              onChange={(e) => updateScanNote(result.id, e.target.value)}
+              placeholder="Bv. Gevonden bij de vijver..."
+            />
+            <div style={{ fontSize: 12, opacity: 0.75 }}>
+              {result.notitie ? "✓ Automatisch bewaard" : "Typ waar of wanneer je dit vond (wordt vanzelf bewaard)."}
+            </div>
+          </div>
         </>
       )}
 
@@ -2657,7 +2775,9 @@ function AppInner() {
       )}
 
       {/* HISTORY */}
-      {screen === "history" && (
+      {screen === "history" && (() => {
+        const gefilterdeHistory = filterScans(history, zoekTekst, filterType);
+        return (
         <>
           <button style={t.backLink} onClick={() => setScreen("home")}>← Menu</button>
           <div style={t.title}>📸 Geschiedenis</div>
@@ -2667,18 +2787,37 @@ function AppInner() {
           </div>
           {backupBericht && <div style={{ textAlign: "center", fontSize: 14, marginBottom: 12 }}>{backupBericht}</div>}
           {history.length === 0 && <div style={{ textAlign: "center", opacity: 0.6, marginTop: 20 }}>Nog niets gescand.</div>}
-          {history.map((h, i) => (
+          {history.length > 0 && (
+            <ZoekFilterBalk
+              zoek={zoekTekst}
+              onZoek={setZoekTekst}
+              filter={filterType}
+              onFilter={setFilterType}
+              totaal={history.length}
+              getoond={gefilterdeHistory.length}
+              inputStyle={t.input}
+            />
+          )}
+          {history.length > 0 && gefilterdeHistory.length === 0 && (
+            <div style={{ textAlign: "center", opacity: 0.8, marginTop: 20 }}>
+              <div style={{ marginBottom: 12 }}>Geen resultaten voor dit filter.</div>
+              <button type="button" style={{ ...t.ghostButton, width: "auto", padding: "10px 18px" }} onClick={() => { setZoekTekst(""); setFilterType("alle"); }}>🔄 Wis filter</button>
+            </div>
+          )}
+          {gefilterdeHistory.map((h, i) => (
             <div key={h.id != null ? `${h.id}-${i}` : `h-${i}`} style={t.historyItem} onClick={() => { setResult(h); setScreen("result"); }}>
               <img src={h.image} alt={h.name} style={t.historyImg} />
-              <div style={{ flex: 1 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 17 }}>{h.name}</div>
                 <div style={{ fontSize: 13, opacity: 0.7 }}>{h.date}</div>
+                {h.notitie && <div style={{ fontSize: 13, color: "#a8e6cf", marginTop: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>📝 {h.notitie}</div>}
               </div>
               <button onClick={(e) => { e.stopPropagation(); verwijderUitGeschiedenis(h.id); }} style={{ background: "rgba(231, 76, 60, 0.15)", border: "none", color: "#ff6b6b", borderRadius: "12px", padding: "10px", cursor: "pointer", fontSize: "18px" }}>🗑️</button>
             </div>
           ))}
         </>
-      )}
+        );
+      })()}
 
       {/* ALBUM */}
       {screen === "album" && (() => {
@@ -2687,6 +2826,7 @@ function AppInner() {
         const planten = album.filter((a) => a.type === "plant").length;
         const dieren = album.filter((a) => a.type === "animal").length;
         const badge = albumBadge(album.length);
+        const gefilterdAlbum = filterScans(album, zoekTekst, filterType);
         return (
           <>
             <button style={t.backLink} onClick={() => setScreen("home")}>← Menu</button>
@@ -2694,12 +2834,30 @@ function AppInner() {
             <div style={{ textAlign: "center", marginBottom: 12 }}>{album.length} soorten ontdekt · 🌿 {planten} planten · 🦋 {dieren} dieren{badge ? ` · ${badge}` : ""}</div>
             <div style={{ ...t.card, textAlign: "center", fontSize: 15 }}>⭐ Safari-sterren: {st.sterren} · 🎯 Quizzen: {st.quizzen} · 🎓 Diploma's: {st.diplomas} · 🏆 Beste score: {st.besteProcent}%</div>
             {album.length === 0 && <div style={{ textAlign: "center", opacity: 0.6, marginTop: 20 }}>Nog niets ontdekt. Scan een plant of dier!</div>}
+            {album.length > 0 && (
+              <ZoekFilterBalk
+                zoek={zoekTekst}
+                onZoek={setZoekTekst}
+                filter={filterType}
+                onFilter={setFilterType}
+                totaal={album.length}
+                getoond={gefilterdAlbum.length}
+                inputStyle={t.input}
+              />
+            )}
+            {album.length > 0 && gefilterdAlbum.length === 0 && (
+              <div style={{ textAlign: "center", opacity: 0.8, marginTop: 20 }}>
+                <div style={{ marginBottom: 12 }}>Geen resultaten voor dit filter.</div>
+                <button type="button" style={{ ...t.ghostButton, width: "auto", padding: "10px 18px" }} onClick={() => { setZoekTekst(""); setFilterType("alle"); }}>🔄 Wis filter</button>
+              </div>
+            )}
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 12 }}>
-              {album.map((a) => (
+              {gefilterdAlbum.map((a) => (
                 <div key={a.key} style={{ ...t.card, padding: 10, cursor: "pointer", textAlign: "center" }} onClick={() => { setResult(a.laatste); setScreen("result"); }}>
                   <img src={a.laatste.image} alt={a.name} style={{ width: "100%", height: 110, objectFit: "cover", borderRadius: 10 }} />
                   <div style={{ fontWeight: 700, marginTop: 6 }}>{a.type === "animal" ? "🦋" : "🌿"} {a.name}</div>
                   <div style={{ fontSize: 12, opacity: 0.7 }}>{a.aantal}× gescand</div>
+                  {a.laatste.notitie && <div style={{ fontSize: 12, color: "#a8e6cf", marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>📝 {a.laatste.notitie}</div>}
                 </div>
               ))}
             </div>
