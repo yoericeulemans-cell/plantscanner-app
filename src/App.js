@@ -63,7 +63,7 @@ function saveKeys(keysObj) {
 function loadHistory() {
   try {
     const l = JSON.parse(localStorage.getItem(LS_KEYS.history));
-    return Array.isArray(l) ? l.filter((x) => x && typeof x === "object").map(cleanEntry) : [];
+    return Array.isArray(l) ? l.filter((x) => x && typeof x === "object" && !Array.isArray(x)).map(cleanEntry) : [];
   } catch {
     return [];
   }
@@ -2003,7 +2003,9 @@ function AppInner() {
     saveKeys(updatedKeys);
   };
 
-  const updateKeyField = (field, value) => { setKeys((prev) => { const next = { ...prev, [field]: value }; try { saveKeys(next); } catch (e) {} return next; }); };  async function callGemini(base64, apiKey, prompt, timeoutMs = 55000) {
+  const updateKeyField = (field, value) => { setKeys((prev) => { const next = { ...prev, [field]: value }; try { saveKeys(next); } catch (e) {} return next; }); };
+
+  async function callGemini(base64, apiKey, prompt, timeoutMs = 55000) {
     if (!apiKey) throw new Error("Geen Gemini API sleutel ingesteld.");
 
     const maxAttempts = 3; // 1 poging + 2 automatische herkansingen bij tijdelijke drukte (503/429)
@@ -2665,8 +2667,8 @@ function AppInner() {
           </div>
           {backupBericht && <div style={{ textAlign: "center", fontSize: 14, marginBottom: 12 }}>{backupBericht}</div>}
           {history.length === 0 && <div style={{ textAlign: "center", opacity: 0.6, marginTop: 20 }}>Nog niets gescand.</div>}
-          {history.map((h) => (
-            <div key={h.id} style={t.historyItem} onClick={() => { setResult(h); setScreen("result"); }}>
+          {history.map((h, i) => (
+            <div key={h.id != null ? `${h.id}-${i}` : `h-${i}`} style={t.historyItem} onClick={() => { setResult(h); setScreen("result"); }}>
               <img src={h.image} alt={h.name} style={t.historyImg} />
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 700, fontSize: 17 }}>{h.name}</div>
