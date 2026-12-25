@@ -653,8 +653,9 @@ function resultText(r) {
     }
     if (r.verzorgingstip) p.push(`Verzorging en omgang: ${r.verzorgingstip}`);
   } else {
-    if (r.light) p.push(`Zonlicht: ${r.light}.`);
-    if (r.soil) p.push(`Bodem: ${r.soil}.`);
+    const padd = isPaddenstoel(r.name);
+    if (!padd && r.light) p.push(`Zonlicht: ${r.light}.`);
+    if (!padd && r.soil) p.push(`Bodem: ${r.soil}.`);
     const st = gezondheidToestand(r.health), h = r.health && typeof r.health === "object" ? r.health : {};
     if (st === "let-op") p.push("Gezondheidscheck: let op.");
     else if (st === "seizoen") p.push("Gezondheidscheck: de bladeren hebben een andere kleur, wat waarschijnlijk bij het seizoen hoort.");
@@ -666,10 +667,10 @@ function resultText(r) {
     if (h.solution) p.push(`Wat je kunt doen: ${h.solution}`);
     p.push("Dit is een inschatting van een AI, geen diagnose.");
     p.push(giftTekst(r.giftigheid, !!r.__kids));
-    p.push(isPaddenstoel(r.name) ? PADDENSTOEL_WAARSCHUWING : EET_WAARSCHUWING);
-    if (r.freq) p.push(`Water: ${r.freq}.`);
-    if (r.amount) p.push(r.amount);
-    if (r.tip) p.push(`Tip: ${r.tip}`);
+    p.push(padd ? PADDENSTOEL_WAARSCHUWING : EET_WAARSCHUWING);
+    if (!padd && r.freq) p.push(`Water: ${r.freq}.`);
+    if (!padd && r.amount) p.push(r.amount);
+    if (!padd && r.tip) p.push(`Tip: ${r.tip}`);
   }
   return p.join(" ");
 }
@@ -1196,7 +1197,7 @@ const ALL_QUIZ_QUESTIONS = [
   { q: "Welke groente groeit als een hoofd van dicht opeengepakte bladeren?", opts: ["Wortel", "Sla of kool", "Aardappel", "Prei"], correct: 1 , niveau: 1, weetje: "Kool vormt een stevige krop van bladeren; spruitjes zijn kleine koppen langs de stengel." },
   { q: "Wat gebruik je best om je moestuinbodem te verrijken?", opts: ["Plastic", "Compost", "Zand", "Steentjes"], correct: 1 , niveau: 2, weetje: "In compost werken schimmels, bacteriën en wormen: ze maken van afval nieuwe, voedzame grond." },
   { q: "In welk seizoen zaai je de meeste groenten?", opts: ["Winter", "Lente", "Herfst", "Het maakt niet uit"], correct: 1 , niveau: 1, weetje: "Veel groenten zaai je in de lente, maar sla en spinazie kun je ook in de herfst zaaien." },
-  { q: "Wat is een peul (zoals bij erwten) eigenlijk?", opts: ["Een wortel", "Een zaaddoos met zaadjes erin", "Een blad", "Een bloem"], correct: 1 , niveau: 2, weetje: "Erwten en bonen zijn vlinderbloemigen: met hulp van bacteriën in hun wortels maken ze stikstof voor de bodem." },
+  { q: "Wat is een peul (zoals bij erwten) eigenlijk?", opts: ["Een wortel", "Een zaaddoos met zaadjes erin", "Een blad", "Een bloem"], correct: 1 , niveau: 2, weetje: "Erwten en bonen zijn vlinderbloemigen: met hulp van bacteriën in hun wortels halen ze stikstof uit de lucht voor de bodem." },
   { q: "Welke groente is eigenlijk een vrucht, net als een appel?", opts: ["Wortel", "Tomaat", "Ui", "Aardappel"], correct: 1 , niveau: 2, weetje: "Voor een plantkundige is een vrucht het deel met de zaden, dus ook komkommer en courgette zijn vruchten." },
   { q: "Waarom worden bijen graag gezien in de moestuin?", opts: ["Ze bestuiven de bloemen van je groenten", "Ze eten onkruid", "Ze maken de grond los", "Ze houden vogels weg"], correct: 0 , niveau: 1, weetje: "Zonder bijen krijg je veel minder tomaten, courgettes en appels." },
   // Insecten & kleine beestjes
@@ -1204,7 +1205,7 @@ const ALL_QUIZ_QUESTIONS = [
   { q: "Hoeveel wandelende poten heeft een volwassen spin?", opts: ["6 poten", "8 poten", "10 poten", "12 poten"], correct: 1 , niveau: 1, weetje: "Spinnen hebben acht poten en twee lichaamsdelen; insecten hebben zes poten en drie lichaamsdelen." },
   { q: "Wat is de favoriete snack van een hongerig lieveheersbeestje?", opts: ["Gras", "Bladluizen", "Nectar", "Rijp fruit"], correct: 1 , niveau: 1, weetje: "Een lieveheersbeestje en zijn larve eten heel veel bladluizen: een cadeau voor je planten." },
   { q: "Hoeveel poten heeft een insect?", opts: ["4 poten", "6 poten", "8 poten", "10 poten"], correct: 1 , niveau: 1, weetje: "Insecten hebben drie lichaamsdelen: kop, borststuk en achterlijf." },
-  { q: "Wat maakt een spinnenweb zo sterk?", opts: ["Het is van metaal", "De zijdedraad is heel elastisch en sterk", "Het is nat", "Het is dik als touw"], correct: 1 , niveau: 2, weetje: "Spinnenzijde is bij dezelfde dikte sterker dan staal en tegelijk elastisch." },
+  { q: "Wat maakt een spinnenweb zo sterk?", opts: ["Het is van metaal", "De zijdedraad is heel elastisch en sterk", "Het is nat", "Het is dik als touw"], correct: 1 , niveau: 2, weetje: "Spinnenzijde is bij hetzelfde gewicht sterker dan staal en tegelijk elastisch." },
   { q: "Hoe communiceren mieren vooral met elkaar?", opts: ["Met geluid", "Met geurstoffen", "Met kleuren", "Met dansjes in de lucht"], correct: 1 , niveau: 2, weetje: "Mieren laten geursporen achter, zo vinden ze de weg naar eten en terug naar het nest." },
   { q: "Wat doet een bij als ze een goede bloem gevonden heeft?", opts: ["Ze schreeuwt", "Ze doet een 'bijendans' om het aan anderen te laten weten", "Ze slaapt", "Ze vliegt meteen naar huis"], correct: 1 , niveau: 3, weetje: "Door de richting en de duur van haar dans vertelt een bij hoe ver en waar de bloemen zijn." },
   { q: "Welk klein beestje rolt zich op tot een balletje als het schrikt?", opts: ["Oorworm", "Pissebed", "Mier", "Vlieg"], correct: 1 , niveau: 1, weetje: "Een pissebed is geen insect maar familie van krabben en garnalen." },
@@ -1830,7 +1831,7 @@ function AppInner() {
     if (mode === "animal") {
       try {
         if (!keys.gemini) throw new Error("Gemini API-sleutel ontbreekt.");
-        const res = await callGemini(base64, keys.gemini, `Bioloog. Identificeer dit dier of insect, EN beoordeel meteen hoe het dier er op de foto bij lijkt te staan (zichtbare verwondingen, ziektetekens, uitputting, of gewoon gezond) EN geef een korte praktische verzorgings-/omgangstip (bv. wat te doen als je dit dier tegenkomt, hoe ermee om te gaan, of wanneer hulp van een volwassene/dierenarts nodig is). JSON: {"name":"Naam","scientificName":"Wetenschappelijk","klasse":"Klasse","familie":"Familie","leefgebied":"Habitat","leeftijd":"Schatting leeftijd","weetje":"Leuk weetje.","gezond":true/false,"gezondheidsopmerking":"Wat je ziet aan de gezondheid/toestand van het dier op de foto.","verzorgingstip":"Praktisch advies over verzorging/omgang met dit dier."}`);
+        const res = await callGemini(base64, keys.gemini, `Je bent een bioloog. Vandaag is het ${huidigeDatumTekst()} in België (seizoen: ${SEIZOEN_NAAM[huidigSeizoen()].toLowerCase()}). Antwoord in eenvoudig Nederlands. Identificeer dit dier of insect, EN beoordeel meteen hoe het dier er op de foto bij lijkt te staan (zichtbare verwondingen, ziektetekens, uitputting, of geen duidelijke problemen) EN geef een korte praktische verzorgings-/omgangstip (bv. wat te doen als je dit dier tegenkomt, hoe ermee om te gaan, of wanneer hulp van een volwassene/dierenarts nodig is). Is de foto te onduidelijk of weet je het niet zeker, zet "gezond" dan op null en zeg bij "leeftijd" of "name" eerlijk dat het onzeker is. Gok nooit. JSON: {"name":"Naam","scientificName":"Wetenschappelijk","klasse":"Klasse","familie":"Familie","leefgebied":"Habitat","leeftijd":"Schatting leeftijd","weetje":"Leuk weetje.","gezond":true/false/null,"gezondheidsopmerking":"Wat je ziet aan de gezondheid/toestand van het dier op de foto.","verzorgingstip":"Praktisch advies over verzorging/omgang met dit dier."}`);
         const dc = bouwDierControles(res);
         const entry = cleanEntry({ id: Date.now(), date: new Date().toLocaleDateString("nl-BE"), image: dataUrl, type: "animal", score: null, source: "Gemini AI", ...dc.res, controles: dc.controles });
         logDiag(diagVoorScan(entry));
@@ -2410,10 +2411,10 @@ function AppInner() {
             </>
           ) : (
             <>
-              <div style={t.card}>
+              {!isPaddenstoel(result.name) && (<div style={t.card}>
                 <div style={{ fontWeight: 800, marginBottom: 10, color: "#a8e6cf", fontSize: 18 }}>🔎 Plant & Groei Info</div>
                 <div style={{ fontSize: 15, lineHeight: "1.6" }}><strong>☀️ Zonlicht:</strong> {result.light}<br /><strong>🌱 Bodem:</strong> {result.soil}</div>
-              </div>
+              </div>)}
 
               <PlantGezondheidKaart health={result.health} cardStyle={t.card} />
               <DubbelcheckKaart controles={result.controles} cardStyle={t.card} />
@@ -2422,12 +2423,12 @@ function AppInner() {
               <GiftigKaart g={result.giftigheid} kids={kidsMode} cardStyle={t.card} />
               <EetWaarschuwing name={result.name} cardStyle={t.card} />
 
-              <div style={t.card}>
+              {!isPaddenstoel(result.name) && (<div style={t.card}>
                 <div style={{ fontWeight: 800, marginBottom: 12, color: "#a8e6cf", fontSize: 18 }}>💧 Water Schema</div>
                 <div style={{ fontSize: 17, fontWeight: "bold", color: "#64b5f6", marginBottom: 6 }}>⏱️ {result.freq}</div>
                 <div style={{ fontSize: 15, marginBottom: 16 }}>💧 {result.amount}</div>
                 <div style={{ fontSize: 14, background: "rgba(241, 196, 15, 0.15)", padding: 12, borderRadius: 12 }}><strong>💡 Tip:</strong> {result.tip}</div>
-              </div>
+              </div>)}
             </>
           )}
         </>
