@@ -39,6 +39,7 @@ jobs:
           CI: "false"
           GENERATE_SOURCEMAP: "false"
           PUBLIC_URL: "."
+          REACT_APP_ALERT_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: npm run build
 
       - name: Publiceer productie (main -> /)
