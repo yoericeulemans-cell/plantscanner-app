@@ -1,4 +1,4 @@
-const CACHE_NAME = "natuurscanner-klas-offline-v1";
+const CACHE_NAME = "natuurscanner-klas-offline-v2";
 const PRECACHE = [
   "./",
   "./index.html",
