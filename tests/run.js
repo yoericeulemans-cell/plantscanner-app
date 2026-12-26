@@ -28,7 +28,7 @@ export const __T = { APP_VERSIE, ALL_QUIZ_QUESTIONS, SAFARI_MISSIES, friendlyErr
   giftControle, problemenInTekst, latijnUit, vergelijkBronnen, bouwPlantControles, bouwDierControles, cleanControles, BEKENDE_GIFTIG,
   loadDiag, logDiag, makeDiagExport, DIAG_KEY, diagVoorScan, plantNetZiekteItems, plantNetFoutTekst, scherpteScore, filterScans, isGiftigeScan,
   loadWachtrij, saveWachtrij, LS_WACHTRIJ, cleanKenmerken, cleanDubbelgangers, dubbelgangersVoor, BEKENDE_DUBBELGANGERS,
-  schoonFoutTekst, meldFout, getAlertTopic, resetMeldingCooldown };
+  schoonFoutTekst, meldFout, getAlertTopic, resetMeldingCooldown, QUIZ_VRAGEN_PER_RONDE };
 `;
 const entry = path.join(BUILD_DIR, "entry.js");
 fs.writeFileSync(entry, src + "\n" + FOOTER);
@@ -109,15 +109,15 @@ const setKids = () => click(/🧒 Uit/);
 test("A1 versie en data-aantallen", "controle", () => {
   const { T } = fresh();
   eq(T.APP_VERSIE, "ontwikkel · v10.8", "APP_VERSIE");
-  eq(T.ALL_QUIZ_QUESTIONS.length, 174, "aantal quizvragen (147 + 27 nieuwe)");
+  eq(T.ALL_QUIZ_QUESTIONS.length, 250, "aantal quizvragen (174 + 76 nieuwe)");
   const per = { 1: 0, 2: 0, 3: 0 };
   T.ALL_QUIZ_QUESTIONS.forEach((q) => { per[q.niveau] = (per[q.niveau] || 0) + 1; });
   ok(per[1] > 0 && per[2] > 0 && per[3] > 0, "alle 3 niveaus hebben vragen " + JSON.stringify(per));
-  eq(per[1] + per[2] + per[3], 174, "niveaus samen = 174");
-  eq(per[1] + "/" + per[2] + "/" + per[3], "66/56/52", "oude niveaus onveranderd, niveau 3 van 25 naar 52");
+  eq(per[1] + per[2] + per[3], 250, "niveaus samen = 250");
+  eq(per[1] + "/" + per[2] + "/" + per[3], "90/80/80", "niveaus uitgebreid naar 90/80/80");
   const bad = T.ALL_QUIZ_QUESTIONS.filter((q) => !q.q || !Array.isArray(q.opts) || q.opts.length < 2 || !(q.correct >= 0 && q.correct < q.opts.length));
   eq(bad.length, 0, "alle vragen hebben tekst, opties en geldig juist-antwoord");
-  eq(new Set(T.ALL_QUIZ_QUESTIONS.map((q) => q.q)).size, 174, "geen dubbele vraagteksten");
+  eq(new Set(T.ALL_QUIZ_QUESTIONS.map((q) => q.q)).size, 250, "geen dubbele vraagteksten");
   const zonderWeetje = T.ALL_QUIZ_QUESTIONS.filter((q) => !q.weetje || q.weetje.length < 15 || q.weetje.length > 260);
   eq(zonderWeetje.length, 0, "elke vraag heeft een weetje (15-260 tekens)");
   const dubbeleOpts = T.ALL_QUIZ_QUESTIONS.filter((q) => new Set(q.opts).size !== q.opts.length);
@@ -388,8 +388,8 @@ async function playQuiz(T, niveauLabel, mode) {
   click("Start Natuur Quiz");
   click(niveauLabel);
   const shown = [];
-  for (let i = 0; i < 10; i++) {
-    await waitText(`Vraag ${i + 1} / 10`);
+  for (let i = 0; i < 20; i++) {
+    await waitText(`Vraag ${i + 1} / 20`);
     const q = shownQuestion(T);
     shown.push(q.q);
     const good = q.opts[q.correct];
@@ -401,40 +401,40 @@ async function playQuiz(T, niveauLabel, mode) {
   }
   return shown;
 }
-test("C6 quiz: 10/10 geeft diploma, vragen komen uit gekozen niveau", "scan", async () => {
+test("C6 quiz: 20/20 geeft diploma, vragen komen uit gekozen niveau", "scan", async () => {
   const { App, T } = fresh(); mount(App); setKids();
   const shown = await playQuiz(T, "Makkelijk", "juist");
   await waitText("GEFELICITEERD", 4000);
-  ok(true, "diploma na 10/10");
-  eq(shown.length, 10, "10 vragen gesteld");
+  ok(true, "diploma na 20/20");
+  eq(shown.length, 20, "20 vragen gesteld");
   ok(shown.every((q) => T.ALL_QUIZ_QUESTIONS.find((x) => x.q === q).niveau === 1), "alle vragen van niveau 1");
-  eq(new Set(shown).size, 10, "10 verschillende vragen");
+  eq(new Set(shown).size, 20, "20 verschillende vragen");
   const st = JSON.parse(localStorage.getItem("natuurscanner_stats"));
   ok(st.quizzen === 1 && st.diplomas === 1 && st.besteProcent === 100, "statistieken bewaard: 1 quiz, 1 diploma, beste 100% " + JSON.stringify(st));
   click("Verder Spelen"); ok(hasText("Scan Plant"), "terug naar start");
 });
-test("C7 quiz: alles fout -> resultaat 0/10 en 'nog een keer' zonder herhaling", "scan", async () => {
+test("C7 quiz: alles fout -> resultaat 0/20 en 'nog een keer' zonder herhaling", "scan", async () => {
   const { App, T } = fresh(); mount(App); setKids();
   const eerste = await playQuiz(T, "Moeilijk", "fout");
   await waitFor(() => { if (!btn("Nog een keer")) throw new Error("nog geen resultaatscherm"); }, { timeout: 4000 });
   ok(hasText("🏆"), "resultaatscherm bereikt");
-  ok(/(^|[^\d])0 \/ 10/.test(body().replace("Vraag 10 / 10", "")), "score 0 / 10");
+  ok(/(^|[^\d])0 \/ 20/.test(body().replace("Vraag 20 / 20", "")), "score 0 / 20");
   click("Nog een keer");
   const tweede = [];
-  for (let i = 0; i < 10; i++) {
-    await waitText(`Vraag ${i + 1} / 10`);
+  for (let i = 0; i < 20; i++) {
+    await waitText(`Vraag ${i + 1} / 20`);
     const q = shownQuestion(T); tweede.push(q.q);
     fireEvent.click(screen.getAllByRole("button").find((x) => x.textContent.trim() === q.opts[q.correct]));
     await waitText("Wist je dat"); await volgende();
   }
   ok(!tweede.some((q) => eerste.includes(q)), "tweede ronde bevat geen vragen uit de eerste (geen herhaling)");
   const seen = JSON.parse(localStorage.getItem("natuurscanner_seen_quiz"));
-  eq(seen.length, 20, "20 gestelde vragen onthouden in localStorage");
+  eq(seen.length, 40, "40 gestelde vragen onthouden in localStorage");
 });
 test("C8 quiz: weetje, voorlezen, geen automatische doorgang", "scan", async () => {
   const { App, T } = fresh(); localStorage.setItem("natuurscanner_voorlezen", "1"); mount(App); setKids();
   click("Start Natuur Quiz"); click("Gemengd");
-  await waitText("Vraag 1 / 10");
+  await waitText("Vraag 1 / 20");
   await waitFor(() => { if (!speech.spoken.some((u) => u.text.includes("Antwoord A:"))) throw new Error("niet voorgelezen"); });
   ok(true, "vraag met 'Antwoord A:' voorgelezen");
   ok(!hasText("Wist je dat"), "vóór het antwoord nog geen weetje");
@@ -447,13 +447,13 @@ test("C8 quiz: weetje, voorlezen, geen automatische doorgang", "scan", async () 
   await waitFor(() => { if (!speech.spoken.some((u) => u.text.includes("Goed zo")) || !speech.spoken.some((u) => u.text.includes("Wist je dat")) || !speech.spoken.some((u) => u.text.includes(eersteZin))) throw new Error("geen feedback+weetje"); });
   ok(true, "feedback én weetje worden voorgelezen (in zinnen opgedeeld)");
   await new Promise((r) => setTimeout(r, 500));   // 10 s in echte tijd: er mag niets vanzelf gebeuren
-  ok(hasText("Vraag 1 / 10"), "geen automatische doorgang: kind bepaalt zelf wanneer verder");
-  click("Volgende vraag"); await waitText("Vraag 2 / 10"); ok(true, "volgende vraag na klik");
+  ok(hasText("Vraag 1 / 20"), "geen automatische doorgang: kind bepaalt zelf wanneer verder");
+  click("Volgende vraag"); await waitText("Vraag 2 / 20"); ok(true, "volgende vraag na klik");
 });
 test("C8b quiz: fout antwoord, laatste vraag en 'Stoppen' na antwoord", "scan", async () => {
   const { App, T } = fresh(); mount(App); setKids();
   click("Start Natuur Quiz"); click("Gemengd");
-  await waitText("Vraag 1 / 10");
+  await waitText("Vraag 1 / 20");
   const q = shownQuestion(T);
   fireEvent.click(screen.getAllByRole("button").find((x) => x.textContent.trim() === q.opts.find((o, i) => i !== q.correct && true) && x.textContent.trim() !== q.opts[q.correct]));
   await waitText("Helaas"); ok(hasText(q.weetje), "ook bij een fout antwoord verschijnt het weetje");
@@ -463,12 +463,12 @@ test("C8b quiz: fout antwoord, laatste vraag en 'Stoppen' na antwoord", "scan", 
   ok(hasText("Scan Plant") && !hasText("GEFELICITEERD") && !hasText("Vraag "), "na stoppen blijft het menu staan");
   // laatste vraag: knop heet 'Resultaat'
   click("Start Natuur Quiz"); click("Makkelijk");
-  for (let i = 0; i < 9; i++) { await waitText(`Vraag ${i + 1} / 10`); const k = shownQuestion(T); fireEvent.click(screen.getAllByRole("button").find((x) => x.textContent.trim() === k.opts[k.correct])); await volgende(); }
-  await waitText("Vraag 10 / 10"); const k = shownQuestion(T);
+  for (let i = 0; i < 19; i++) { await waitText(`Vraag ${i + 1} / 20`); const k = shownQuestion(T); fireEvent.click(screen.getAllByRole("button").find((x) => x.textContent.trim() === k.opts[k.correct])); await volgende(); }
+  await waitText("Vraag 20 / 20"); const k = shownQuestion(T);
   fireEvent.click(screen.getAllByRole("button").find((x) => x.textContent.trim() === k.opts[k.correct]));
   await waitFor(() => { if (!btn("🏁 Resultaat")) throw new Error("geen resultaatknop"); });
   ok(true, "laatste vraag toont '🏁 Resultaat'");
-  click("🏁 Resultaat"); await waitText("GEFELICITEERD", 3000); ok(true, "10/10 geeft diploma");
+  click("🏁 Resultaat"); await waitText("GEFELICITEERD", 3000); ok(true, "20/20 geeft diploma");
 });
 
 // ----- safari -----
@@ -1268,7 +1268,7 @@ test("G7 beschadigde opgeslagen gegevens: de app start en blijft werken", "scan"
   const a = fresh(); setKeys({ gemini: "K" }); localStorage.setItem("natuurscanner_voorlezen", "1"); mount(a.App); setKids();
   global.__net.handler = () => gemOk(PLANT);
   uploadFile(0); await waitText("Madeliefje"); click("Terug");
-  click("Start Natuur Quiz"); click("Makkelijk"); await waitText("Vraag 1 / 10");
+  click("Start Natuur Quiz"); click("Makkelijk"); await waitText("Vraag 1 / 20");
   const q0 = shownQuestion(a.T); fireEvent.click(screen.getAllByRole("button").find((x) => x.textContent.trim() === q0.opts[q0.correct])); await volgende(); click("Stoppen");
   click("Start Natuur Safari"); click("bos"); click("Menu");
   click("Start Natuur Safari"); click(/-missies/); click("Menu");
@@ -1292,14 +1292,14 @@ test("G7 beschadigde opgeslagen gegevens: de app start en blijft werken", "scan"
   }
 });
 
-test("G8 quizvragen raken niet op: 8 rondes Moeilijk na elkaar", "scan", async () => {
+test("G8 quizvragen raken niet op: 6 rondes Moeilijk van 20 vragen na elkaar", "scan", async () => {
   const { App, T } = fresh(); mount(App); setKids();
   const rondes = [];
-  for (let r = 0; r < 8; r++) {
+  for (let r = 0; r < 6; r++) {
     click("Start Natuur Quiz"); click("Moeilijk");
     const vragen = [];
-    for (let i = 0; i < 10; i++) {
-      await waitText(`Vraag ${i + 1} / 10`);
+    for (let i = 0; i < 20; i++) {
+      await waitText(`Vraag ${i + 1} / 20`);
       const q = shownQuestion(T); vragen.push(q.q);
       fireEvent.click(screen.getAllByRole("button").find((x) => x.textContent.trim() === q.opts[q.correct]));
       await volgende();
@@ -1307,11 +1307,12 @@ test("G8 quizvragen raken niet op: 8 rondes Moeilijk na elkaar", "scan", async (
     rondes.push(vragen);
     await waitText("GEFELICITEERD", 3000); click("Verder Spelen");
   }
-  ok(rondes.every((v) => v.length === 10 && new Set(v).size === 10), "elke ronde: 10 verschillende vragen");
+  ok(rondes.every((v) => v.length === 20 && new Set(v).size === 20), "elke ronde: 20 verschillende vragen");
   ok(rondes.every((v) => v.every((q) => T.ALL_QUIZ_QUESTIONS.find((x) => x.q === q).niveau === 3)), "alle vragen uit niveau 3");
   const eerste4 = rondes.slice(0, 4).flat();
-  eq(new Set(eerste4).size, 40, "de eerste 4 rondes (40 vragen) hebben geen enkele herhaling");
-  eq(JSON.parse(localStorage.getItem("natuurscanner_stats")).quizzen, 8, "8 quizzen bijgehouden");
+  eq(new Set(eerste4).size, 80, "de eerste 4 rondes (80 vragen) hebben geen enkele herhaling");
+  ok(!rondes[4].some((q) => rondes[3].includes(q)), "ronde 5 (na reset) herhaalt geen vraag uit ronde 4");
+  eq(JSON.parse(localStorage.getItem("natuurscanner_stats")).quizzen, 6, "6 quizzen bijgehouden");
 });
 
 

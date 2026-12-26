@@ -306,10 +306,37 @@ const SAFARI_MISSIES = {
 
 // Kiest een willekeurige missie-index die verschilt van de vorige, zodat dezelfde missie niet
 // twee keer na elkaar verschijnt (bij lijsten van 1 item is er uiteraard geen keuze).
+const QUIZ_VRAGEN_PER_RONDE = 20;
+const QUIZ_LAST_KEY = "natuurscanner_last_quiz";
+function randomInt(max) {
+  if (max <= 1) return 0;
+  try {
+    if (typeof window !== "undefined" && window.crypto && typeof window.crypto.getRandomValues === "function") {
+      const limit = Math.floor(0x100000000 / max) * max;
+      const buf = new Uint32Array(1);
+      let v;
+      do {
+        window.crypto.getRandomValues(buf);
+        v = buf[0];
+      } while (v >= limit);
+      return v % max;
+    }
+  } catch (e) {}
+  return Math.floor(Math.random() * max);
+}
 function shuffleArray(arr) {
   const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+  const n = a.length;
+  if (n <= 1) return a;
+  let rands = null;
+  try {
+    if (typeof window !== "undefined" && window.crypto && typeof window.crypto.getRandomValues === "function") {
+      rands = new Uint32Array(n);
+      window.crypto.getRandomValues(rands);
+    }
+  } catch (e) { rands = null; }
+  for (let i = n - 1; i > 0; i--) {
+    const j = rands ? (rands[i] % (i + 1)) : Math.floor(Math.random() * (i + 1));
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
@@ -339,7 +366,7 @@ function pickNextMissionIndex(list, excludeIndex, omgeving) {
     seen = excludeIndex >= 0 && list[excludeIndex] ? [list[excludeIndex]] : [];
     cand = list.map((_, i) => i).filter((i) => i !== excludeIndex);
   }
-  const next = cand[Math.floor(Math.random() * cand.length)];
+  const next = cand[randomInt(cand.length)];
   saveSeen(key, [...seen, list[next]]);
   return next;
 }
@@ -1716,6 +1743,83 @@ const ALL_QUIZ_QUESTIONS = [
   { q: "Welk orgaan helpt een beenvis om op een bepaalde diepte te blijven?", opts: ["De zwemblaas", "De kieuwen", "De staart", "De schubben"], correct: 0, niveau: 3, weetje: "De zwemblaas is een met gas gevulde zak: vult de vis hem meer, dan stijgt hij." },
   { q: "Waarvoor dienen de nerven in een blad?", opts: ["Water en voedingsstoffen vervoeren en het blad stevig houden", "Zonlicht opvangen", "Insecten lokken", "Zaden maken"], correct: 0, niveau: 3, weetje: "De nerven zijn de buisjes en het skelet van het blad." },
   { q: "Waarom is dood hout in een bos zo waardevol?", opts: ["Er leven veel kevers, schimmels en vogels in", "Het houdt het bos warm", "Het maakt het bos gevaarlijker", "Het is nutteloos afval"], correct: 0, niveau: 3, weetje: "Spechten, vleermuizen en tientallen soorten kevers gebruiken dood hout als thuis of voedsel." },
+  // Extra vragen (v11): +24 niveau 1, +24 niveau 2, +28 niveau 3 -> 250 totaal
+  { q: "Welke kleur hebben de meeste bladeren in de lente en zomer?", opts: ["Groen", "Blauw", "Paars", "Zwart"], correct: 0, niveau: 1, weetje: "Bladeren zijn groen door het bladgroen (chlorofyl), waarmee ze zonlicht opvangen." },
+  { q: "Welk dier maakt honing?", opts: ["De honingbij", "De mug", "De vlieg", "De wesp"], correct: 0, niveau: 1, weetje: "Honingbijen maken honing uit bloemennectar als voedselvoorraad voor de winter." },
+  { q: "Welke vogel heeft een felrode borst en zingt ook in de winter?", opts: ["Roodborstje", "Kraai", "Ekster", "Duif"], correct: 0, niveau: 1, weetje: "Zowel het mannetje als het vrouwtje van het roodborstje heeft een oranjerode borst." },
+  { q: "Wat groeit er onder de grond aan een plant en houdt haar stevig vast?", opts: ["De wortels", "De bladeren", "De bloemen", "De vruchten"], correct: 0, niveau: 1, weetje: "Wortels verankeren de plant in de grond en zuigen water en voedingsstoffen op." },
+  { q: "Welk zwart-wit vogeltje staat bekend om zijn lange staart en glimmende veren?", opts: ["Ekster", "Koolmees", "Roodborstje", "Vink"], correct: 0, niveau: 1, weetje: "Eksters zijn heel slimme vogels uit de kraaienfamilie en bouwen grote bolvormige nesten." },
+  { q: "Welke gele lentebloem heeft een trompetje in het midden?", opts: ["Narcis", "Klaproos", "Madeliefje", "Lavendel"], correct: 0, niveau: 1, weetje: "Narcissen groeien uit een bloembol en zijn giftig, dus raak ze liever niet aan en eet ze nooit." },
+  { q: "Welk groot dier in de Noordzee rust vaak op zandbanken?", opts: ["Zeehond", "Pinguïn", "Krokodil", "IJsbeer"], correct: 0, niveau: 1, weetje: "Aan de Belgische kust kun je gewone en grijze zeehonden zien uitrusten op het strand of een zandbank." },
+  { q: "Welke grote witte vogel met lange rode poten bouwt vaak een nest op een dak of paal?", opts: ["Ooievaar", "Mus", "Merel", "Specht"], correct: 0, niveau: 1, weetje: "Ooievaars klepperen met hun snavel om elkaar te begroeten op het nest." },
+  { q: "Welk insect maakt 's zomers een tjirpend geluid in het gras?", opts: ["Sprinkhaan of krekel", "Mier", "Lieveheersbeestje", "Vlinder"], correct: 0, niveau: 1, weetje: "Sprinkhanen en krekels maken geluid door hun poten of vleugels tegen elkaar te wrijven." },
+  { q: "Welke rode bloem zie je vaak langs akkers en wegbermen in de zomer?", opts: ["Klaproos", "Sneeuwklokje", "Paardenbloem", "Krokus"], correct: 0, niveau: 1, weetje: "De zaden van de klaproos kunnen tientallen jaren in de grond wachten tot de aarde wordt omgewoeld." },
+  { q: "Welk dier heeft een hard schild waarin het zich kan terugtrekken?", opts: ["Schildpad", "Kikker", "Eekhoorn", "Hagedis"], correct: 0, niveau: 1, weetje: "Het schild van een schildpad is vergroeid met zijn ribben en ruggengraat, hij kan er dus niet uit kruipen." },
+  { q: "Wat zie je in de zomer vaak op een bloeiende vlinderstruik zitten?", opts: ["Vlinders", "Vissen", "Kikkers", "Mollen"], correct: 0, niveau: 1, weetje: "Vlinderstruiken geuren sterk naar honing en zitten vol nectar voor dagvlinders." },
+  { q: "Welke noten vallen in de herfst met een stekelige bolster van de beuk?", opts: ["Beukennootjes", "Eikels", "Walnoten", "Dennenappels"], correct: 0, niveau: 1, weetje: "Eekhoorns, wilde zwijnen en mezen zijn dol op beukennootjes." },
+  { q: "Welk klein geel-blauw vogeltje hangt vaak ondersteboven aan een pindaslinger?", opts: ["Pimpelmees", "Reiger", "Zwaan", "Buizerd"], correct: 0, niveau: 1, weetje: "De pimpelmees heeft een felblauw petje op zijn kop en is een echte acrobaat aan dunne takjes." },
+  { q: "Welk dier laat een glanzend slijmspoor achter op de stoep?", opts: ["Slak", "Mier", "Spin", "Kever"], correct: 0, niveau: 1, weetje: "Het slijm beschermt de slak zodat ze zelfs over scherpe steentjes kan kruipen zonder zich te bezeren." },
+  { q: "Wat gebruik je om een zaadje in de tuin te laten ontkiemen als het heel droog is?", opts: ["Water", "Zout", "Zeep", "Krijt"], correct: 0, niveau: 1, weetje: "Water maakt de zaadhuid zacht zodat het jonge worteltje naar buiten kan groeien." },
+  { q: "Welke prikkende plant groeit vaak op voedselrijke grond in bermen en bossen?", opts: ["Brandnetel", "Madeliefje", "Tulp", "Waterlelie"], correct: 0, niveau: 1, weetje: "De brandnetel is een belangrijke waardplant: rupsen van de atalanta en dagpauwoog eten haar bladeren." },
+  { q: "Welk klein bruin vogeltje hipt vaak in groepjes rond bij kruimels op een terras?", opts: ["Huismus", "Ooievaar", "Uil", "Arend"], correct: 0, niveau: 1, weetje: "Huismussen nemen graag een zandbad om parasieten uit hun veren te verwijderen." },
+  { q: "Welk zeedier heeft acht armen met zuignappen?", opts: ["Octopus", "Krab", "Kwal", "Zeester"], correct: 0, niveau: 1, weetje: "Een octopus is erg slim, heeft drie harten en kan in een seconde van kleur veranderen." },
+  { q: "Welke boom met hangende takken groeit heel graag vlak bij water?", opts: ["Treurwilg", "Cactus", "Palmboom", "Bamboe"], correct: 0, niveau: 1, weetje: "Wilgen drinken veel water en groeien daarom het best langs beken, sloten en vijvers." },
+  { q: "Welk dier vliegt met grote, zachte vleugels en jaagt meestal 's nachts op muizen?", opts: ["Uil", "Zwaluw", "Mus", "Eend"], correct: 0, niveau: 1, weetje: "Uilen hebben grote ogen die heel veel licht opvangen in het donker." },
+  { q: "Welke witte bloem met een geel hartje groeit bijna het hele jaar door in het gazon?", opts: ["Madeliefje", "Zonnebloem", "Tulp", "Lavendel"], correct: 0, niveau: 1, weetje: "Bij regen en 's avonds sluit het madeliefje zijn bloemblaadjes om het stuifmeel droog te houden." },
+  { q: "Welk groot bosdier heeft een gewei dat elk jaar opnieuw aangroeit?", opts: ["Hert of ree", "Vos", "Das", "Bever"], correct: 0, niveau: 1, weetje: "Alleen de mannetjes (bokken) bij reeën en edelherten krijgen een gewei, dat ze elk jaar afwerpen." },
+  { q: "Welke vrucht groeit in de zomer aan stekelige struiken langs bospaden?", opts: ["Braam", "Banaan", "Ananas", "Kokosnoot"], correct: 0, niveau: 1, weetje: "Bramen worden eerst groen, dan rood en pas als ze donkerpaars-zwart zijn, zijn ze rijp. Pluk alleen met een volwassene." },
+  { q: "Welke bekende tuinvogel met een blauw-oranje rug duikt razendsnel in het water naar visjes?", opts: ["IJsvogel", "Merel", "Vink", "Spreeuw"], correct: 0, niveau: 2, weetje: "De ijsvogel graaft een lange nesttunnel in een steile zandoever langs een beek of rivier." },
+  { q: "Waarom heeft een paardenbloem een pluizenbol nadat hij uitgebloeid is?", opts: ["Zodat de wind de zaadjes ver weg kan blazen", "Om regenwater op te vangen", "Om insecten af te schrikken", "Om warmer te blijven"], correct: 0, niveau: 2, weetje: "Elk pluisje werkt als een piepkleine parachute waaraan één zaadje hangt." },
+  { q: "Welk groot zoogdier leeft in België in het wild en wroet met zijn snuit in de bosbodem?", opts: ["Wild zwijn", "IJsbeer", "Kangoeroe", "Giraffe"], correct: 0, niveau: 2, weetje: "Wilde zwijnen eten eikels, wortels, wormen en knollen; jonge biggetjes hebben eerst lichte strepen als camouflage." },
+  { q: "Hoe noemen we het groene laagje dat op oude bomen en stenen groeit en geen echte wortels heeft?", opts: ["Mos", "Varen", "Klimop", "Gras"], correct: 0, niveau: 2, weetje: "Mos neemt regenwater op als een spons via zijn hele oppervlak en heeft daarom geen echte wortels nodig." },
+  { q: "Welk insect heeft vier grote, glanzende vleugels en kan heel goed stilhangen boven een vijver?", opts: ["Libel", "Mier", "Kever", "Vlo"], correct: 0, niveau: 2, weetje: "Libellen zijn razendsnelle jagers die muggen en vliegen rechtstreeks uit de lucht grijpen." },
+  { q: "Waarom heeft een klimop kleine hechtworteltjes aan zijn stengel?", opts: ["Om zich vast te klampen aan bomen en muren", "Om zonlicht op te vangen", "Om insecten te vangen", "Om zaden weg te schieten"], correct: 0, niveau: 2, weetje: "Klimop is geen parasiet: hij zuigt geen sap uit de boom, maar gebruikt de stam alleen als klimsteun." },
+  { q: "Welk zeldzaam, zwart-wit gestreept roofdier leeft in Belgische bossen in een grote burcht?", opts: ["Das", "Bever", "Otter", "Marter"], correct: 0, niveau: 2, weetje: "Dassen zijn nachtdieren die dol zijn op regenwormen, bessen en maïs." },
+  { q: "Wat is een belangrijk verschil tussen een wesp en een honingbij?", opts: ["Een wesp is gladder en feller geel-zwart; een bij is hariger en bruiner", "Een bij kan niet vliegen", "Een wesp maakt honing", "Ze zijn precies hetzelfde dier"], correct: 0, niveau: 2, weetje: "Wespen zijn nuttige opruimers die in de zomer heel veel vliegen en muggen vangen." },
+  { q: "Hoe verspreidt de gewone esdoorn zijn zaden?", opts: ["Met twee vleugeltjes die als helikoptertjes ronddraaien", "Door onder de grond te kruipen", "Door te ontploffen als een ballon", "Met zwemvliezen over het water"], correct: 0, niveau: 2, weetje: "De ronddraaiende zaadjes worden door de wind ver van de moederboom weggevoerd." },
+  { q: "Welk dier aan onze kust heeft vijf armen en kan een verloren arm opnieuw laten aangroeien?", opts: ["Zeester", "Krab", "Mossel", "Garnaal"], correct: 0, niveau: 2, weetje: "Een zeester beweegt met honderden piepkleine buisvoetjes aan de onderkant van zijn armen." },
+  { q: "Welk kruid herken je meteen aan zijn paarse bloemaren en sterke, lekkere geur waar bijen dol op zijn?", opts: ["Lavendel", "Brandnetel", "Varen", "Riet"], correct: 0, niveau: 2, weetje: "Lavendel houdt van veel zon en droge grond; hommels en vlinders bezoeken de bloemen de hele zomer." },
+  { q: "Waarom zingen mannetjesvogels vooral in de lente zo luid?", opts: ["Om hun territorium af te bakenen en een vrouwtje te lokken", "Omdat ze het koud hebben", "Om regen te laten stoppen", "Omdat ze verdwaald zijn"], correct: 0, niveau: 2, weetje: "Vroeg in de ochtend zingen vogels het hardst: dan is het rustig en draagt hun geluid het verst." },
+  { q: "Welk dier maakt met zijn scherpe voortanden bomen om langs beken en rivieren?", opts: ["Bever", "Egel", "Mol", "Konijn"], correct: 0, niveau: 2, weetje: "De tanden van een bever hebben een oranje glazuurlaag en groeien zijn hele leven lang door." },
+  { q: "Wat zijn de kleine, witte of bruine rondjes op de onderkant van een varenblad?", opts: ["Sporenhoopjes waarmee de varen zich voortplant", "Waterdruppels", "Insecteneitjes", "Suikerkorrels"], correct: 0, niveau: 2, weetje: "Varens bestaan al honderden miljoenen jaren, zelfs al vóór de dinosaurussen!" },
+  { q: "Welke vlinder herken je aan vier grote, gekleurde 'ogen' op zijn rode vleugels?", opts: ["Dagpauwoog", "Koolwitje", "Citroenvlinder", "Zandoogje"], correct: 0, niveau: 2, weetje: "Als een vogel te dichtbij komt, klapt de dagpauwoog plots zijn vleugels open zodat de oogvlekken de vogel laten schrikken." },
+  { q: "Waarom is een eikenblad makkelijk te herkennen?", opts: ["Aan de golvende, gelobde rand", "Het is helemaal rond als een muntje", "Het bestaat uit lange naalden", "Het is altijd felblauw"], correct: 0, niveau: 2, weetje: "In de herfst blijven verdorde eikenbladeren soms lang aan jonge eiken hangen." },
+  { q: "Welke grote grijze vogel staat vaak roerloos langs een vijver te wachten op een vis of kikker?", opts: ["Blauwe reiger", "Merel", "Koolmees", "Zwaluw"], correct: 0, niveau: 2, weetje: "De blauwe reiger slaat bliksemsnel toe met zijn lange, dolkvormige snavel." },
+  { q: "Hoe overleven de meeste hommelkoninginnen de winter?", opts: ["Door een winterslaap te houden in een holletje in de grond", "Door naar Zuid-Amerika te vliegen", "Door in een vijver te zwemmen", "Door de hele winter bloemen te bezoeken"], correct: 0, niveau: 2, weetje: "In de lente ontwaakt de bevruchte hommelkoningin als eerste en start helemaal alleen een nieuw nest." },
+  { q: "Welk klein knaagdier met grote oren en een lange staart leeft in bossen en tuinen?", opts: ["Bosmuis", "Egel", "Mol", "Paddenstoel"], correct: 0, niveau: 2, weetje: "Bosmuizen kunnen enorm goed springen en klimmen, en eten vooral zaden, noten en insecten." },
+  { q: "Wat gebeurt er met water in een vijver als het hard vriest?", opts: ["Alleen de bovenlaag bevriest, onder het ijs blijft water vloeibaar", "Het ijs zakt meteen naar de bodem", "Al het water verdampt direct", "Vissen vliegen weg"], correct: 0, niveau: 2, weetje: "Omdat ijs lichter is dan water, drijft het bovenop en vormt het een isolerende laag voor vissen en kikkers eronder." },
+  { q: "Welke vogel maakt een typisch 'tik-tik-tik'-geluid door slakkenhuisjes stuk te slaan op een steen?", opts: ["Zanglijster", "Duif", "Zwaan", "Meeuw"], correct: 0, niveau: 2, weetje: "Die vaste steen waar een zanglijster steeds slakken op kapot tikt, noemen we een 'smidse'." },
+  { q: "Waarom prikt een brandnetel als je haar aanraakt?", opts: ["Kleine holle brandhaartjes breken af en geven een prikkend zuur af", "De wortels bijten", "Er zitten wespen in verstopt", "Het blad is gloeiend heet"], correct: 0, niveau: 2, weetje: "Brandharen werken als piepkleine glazen naaldjes; dovenetels lijken op brandnetels maar hebben geen brandharen." },
+  { q: "Welk dier in de tuin is GEEN insect, maar een kreeftachtige die van vocht houdt?", opts: ["Pissebed", "Lieveheersbeestje", "Hommel", "Mier"], correct: 0, niveau: 2, weetje: "Pissebedden ademen met een soort kieuwen en leven daarom graag onder natte stenen, bladeren en dood hout." },
+  { q: "Hoe noemen we planten die in een bol onder de grond de winter overleven, zoals tulpen en krokussen?", opts: ["Bolgewassen", "Naaldbomen", "Klimplanten", "Waterplanten"], correct: 0, niveau: 2, weetje: "De bol is een voorraadkamer vol voedsel waardoor de bloem al heel vroeg in de lente kan bloeien." },
+  { q: "Hoe heet de samenwerking tussen boomwortels en ondergrondse schimmels?", opts: ["Mycorrhiza", "Fotosynthese", "Metamorfose", "Echolocatie"], correct: 0, niveau: 3, weetje: "Via mycorrhiza wisselen bomen en schimmels voedingsstoffen en water uit — een soort ondergronds netwerk." },
+  { q: "Wat is een korstmos eigenlijk?", opts: ["Een samenwerking tussen een schimmel en een alg of bacterie", "Een jonge boom", "Een soort varen", "Uitgedroogd gras"], correct: 0, niveau: 3, weetje: "Korstmossen groeien heel langzaam op schors en stenen; veel soorten wijzen op schone lucht." },
+  { q: "Waarom zijn veel nachtbloemen wit of heel licht van kleur?", opts: ["Zodat nachtvlinders ze in het maanlicht beter kunnen zien", "Omdat ze geen wortels hebben", "Omdat de maan ze bleekt", "Om kou tegen te houden"], correct: 0, niveau: 3, weetje: "Nachtbloemen verspreiden 's avonds ook extra geur om nachtvlinders en kevers te lokken." },
+  { q: "Welk schadelijk verschijnsel ontstaat als er te veel meststoffen in een vijver of rivier komen?", opts: ["Algenbloei en zuurstoftekort in het water", "Het water bevriest in de zomer", "Er groeien bomen op het water", "Het water wordt helemaal zout"], correct: 0, niveau: 3, weetje: "Te veel algen nemen licht weg voor waterplanten en als ze afsterven raken vissen in zuurstofnood." },
+  { q: "Wat is het verschil tussen een loofboom en een naaldboom bij de voortplanting?", opts: ["Naaldbomen maken meestal kegels met naakte zaden; loofbomen vormen echte bloemen en vruchten", "Naaldbomen hebben geen zaden", "Loofbomen groeien alleen in potten", "Er is geen verschil"], correct: 0, niveau: 3, weetje: "Naaldbomen behoren tot de naaktzadigen; loofbomen en bloemplanten zijn bedektzadigen." },
+  { q: "Hoe noemen we een plant die insecten vangt omdat ze op heel voedselarme, zure grond groeit?", opts: ["Vleesetende plant (zoals zonnedauw)", "Pionierboom", "Bolgewas", "Naaldboom"], correct: 0, niveau: 3, weetje: "In Belgische heide- en veengebieden groeit echte wilde zonnedauw, met kleverige druppeltjes op de blaadjes." },
+  { q: "Welke vlinder kan duizenden kilometers trekken van Noord-Afrika tot in België?", opts: ["Distelvlinder", "Mier", "Lieveheersbeestje", "Oorworm"], correct: 0, niveau: 3, weetje: "De distelvlinder is een echte trekvlinder die in meerdere generaties heen en weer reist tussen Afrika en Europa." },
+  { q: "Wat betekent 'endotherm' (warmbloedig) bij dieren?", opts: ["Ze houden hun eigen lichaamstemperatuur vrijwel constant", "Ze leven alleen in warm water", "Ze veranderen elke winter van huid", "Ze hebben geen bloedsomloop"], correct: 0, niveau: 3, weetje: "Zoogdieren en vogels zijn warmbloedig; daarom kunnen vogels ook in de winter actief blijven." },
+  { q: "Welke vogelsoort in België staat bekend om het begraven van duizenden eikels en zo bossen 'aanplant'?", opts: ["Vlaamse gaai", "Huismus", "Zwaluw", "IJsvogel"], correct: 0, niveau: 3, weetje: "Een Vlaamse gaai onthoudt heel veel verstopplekken, maar de vergeten eikels groeien uit tot jonge eiken." },
+  { q: "Waardoor herken je het verschil tussen daslook en het zeer giftige lelietje-van-dalen het beste?", opts: ["Daslook ruikt duidelijk naar knoflook en elk blad staat apart op een steeltje", "Lelietje-van-dalen heeft stekels", "Daslook heeft blauwe bloemen", "Ze groeien niet in België"], correct: 0, niveau: 3, weetje: "Vertrouw toch nooit alleen op geur als je al aan daslook hebt geroken: pluk nooit wilde planten zonder kenner." },
+  { q: "Wat is het grootste verschil tussen een haai en een gewone beenvis zoals een baars?", opts: ["Het skelet van een haai bestaat uit kraakbeen in plaats van bot", "Een haai heeft longen", "Een haai legt altijd nesten in bomen", "Een baars heeft geen kieuwen"], correct: 0, niveau: 3, weetje: "Ook roggen zijn kraakbeenvissen; haaien hebben bovendien geen zwemblaas maar een grote, olieachtige lever." },
+  { q: "Hoe noemen we de dunne vliezen tussen de tenen van kikkers, eenden en otters?", opts: ["Zwemvliezen", "Kieuwen", "Schubben", "Klauwen"], correct: 0, niveau: 3, weetje: "Zwemvliezen vergroten het pootoppervlak zodat het dier zich krachtiger door het water kan afzetten." },
+  { q: "Welke vogel bouwt zijn nest van klei en speeksel onder dakranden?", opts: ["Huiszwaluw", "Specht", "Uil", "Buizerd"], correct: 0, niveau: 3, weetje: "Huiszwaluwen verzamelen honderden bolletjes modder bij plassen om hun komvormige nest te metselen." },
+  { q: "Waarom hebben woestijnplanten zoals cactussen vaak stekels in plaats van brede bladeren?", opts: ["Om zo min mogelijk water te verdampen en dieren op afstand te houden", "Om sneller te kunnen zwemmen", "Om meer wind te vangen", "Om insecten aan te trekken"], correct: 0, niveau: 3, weetje: "Bij een cactus neemt de dikke groene stengel de fotosynthese helemaal over van de bladeren." },
+  { q: "Hoe noemen we het natuurlijke verschijnsel waarbij een onschadelijk dier lijkt op een gevaarlijk dier?", opts: ["Mimicry", "Fotosynthese", "Bestuiving", "Winterslaap"], correct: 0, niveau: 3, weetje: "Zweefvliegen hebben geel-zwarte strepen net als wespen, zodat vogels ze met rust laten — maar zweefvliegen steken niet." },
+  { q: "Wat doen zweefvliegen die op wespen lijken, maar dan voor de tuin?", opts: ["Ze bestuiven bloemen en hun larven eten massaal bladluizen", "Ze steken mensen", "Ze eten boomstammen op", "Ze maken wespennesten"], correct: 0, niveau: 3, weetje: "Zweefvliegen hebben maar twee vleugels (wespen hebben er vier) en kunnen kaarsrecht stilhangen in de lucht." },
+  { q: "Welk deel van een bloem groeit na bevruchting uit tot de vrucht?", opts: ["Het vruchtbeginsel", "De helmknop", "Het kelkblad", "De wortel"], correct: 0, niveau: 3, weetje: "In het vruchtbeginsel zitten de zaadbeginsels, die na bevruchting veranderen in de zaden of pitten." },
+  { q: "Waarom is een bloemrijke berm langs een weg zo belangrijk voor insecten?", opts: ["Het vormt een groene verbindingsweg met voedsel tussen natuurgebieden", "Insecten houden van asfalt", "Het maakt auto's sneller", "Er groeit daar geen gras"], correct: 0, niveau: 3, weetje: "Bermen werken als snelwegen voor wilde bijen en vlinders om van het ene natuurgebied naar het andere te raken." },
+  { q: "Hoe noemen we een dier dat zowel overdag als 's nachts actief is, maar vooral rond zonsopgang en zonsondergang?", opts: ["Schemeractief", "Koudbloedig", "Parasiet", "Trekdier"], correct: 0, niveau: 3, weetje: "Reeën, konijnen en veel uilen zijn typisch schemeractief: dan is er minder gevaar en genoeg zicht." },
+  { q: "Welke gaswisseling gebeurt bij planten in het donker (zonder zonlicht)?", opts: ["Ze ademen zuurstof in en geven koolstofdioxide af", "Ze maken extra veel zuurstof", "Ze stoppen volledig met leven", "Ze nemen stikstofgas op via bloemen"], correct: 0, niveau: 3, weetje: "Planten ademen dag en nacht, maar overdag maken ze via fotosynthese veel meer zuurstof dan ze zelf verbruiken." },
+  { q: "Waarom heeft een specht geen hoofdpijn als hij heel hard op een boomstam hamert?", opts: ["Zijn schedel en tongspieren werken als een ingebouwde schokdemper", "Hij klopt alleen op zacht mos", "Hij heeft geen hersenen", "Zijn snavel is van rubber"], correct: 0, niveau: 3, weetje: "Een specht kan wel 20 keer per seconde op een boomstam tikken om insecten te zoeken of te roffelen." },
+  { q: "Welke inheemse Belgische boom herken je in de winter aan zijn gladde, grijze schors en lange puntige knoppen?", opts: ["Beuk", "Berk", "Den", "Treurwilg"], correct: 0, niveau: 3, weetje: "Een beuk heeft een opvallend gladde 'olifantenhuid'-schors en spitse, sigaarvormige winterknoppen." },
+  { q: "Hoe oriënteren veel trekvogels zich tijdens lange vluchten over zee en land?", opts: ["Met het aardmagnetisch veld, de zon, de sterren en herkenningspunten", "Alleen door auto's te volgen", "Door op goed geluk te vliegen", "Alleen op geur"], correct: 0, niveau: 3, weetje: "Trekvogels hebben een soort ingebouwd magnetisch kompas waardoor ze elk jaar precies hetzelfde gebied terugvinden." },
+  { q: "Wat is het grootste verschil tussen een reptiel (zoals een hagedis) en een amfibie (zoals een salamander)?", opts: ["Reptielen hebben een droge schubbenhuid en leggen eieren op land; amfibieën hebben een vochtige huid en leggen eieren meestal in water", "Amfibieën hebben veren", "Reptielen ademen met kieuwen", "Ze zijn exact dezelfde dierengroep"], correct: 0, niveau: 3, weetje: "In België leven onder andere de levendbarende hagedis (reptiel) en de alpenwatersalamander (amfibie)." },
+  { q: "Wat gebeurt er bij 'vegetatieve voortplanting' van een plant, zoals bij aardbeien?", opts: ["De plant maakt nieuwe plantjes via uitlopers zonder zaad", "De plant verandert in een dier", "De plant bloeit alleen onder water", "De plant maakt alleen sporen"], correct: 0, niveau: 3, weetje: "Aardbeiplanten vormen lange stengels over de grond (uitlopers) waaraan nieuwe jonge plantjes wortel schieten." },
+  { q: "Waarom zijn oude bomen met holtes en dood hout cruciaal voor de biodiversiteit in een bos?", opts: ["Vleermuizen, uilen, spechten, kevers en zwammen vinden er schuilplaats en voedsel", "Oude bomen geven meer licht op de weg", "Ze houden alle regen tegen", "Ze voorkomen dat paddenstoelen groeien"], correct: 0, niveau: 3, weetje: "In één oude holle boom kunnen tientallen verschillende dier- en schimmelsoorten samenleven." },
+  { q: "Welke belangrijke rol spelen regenwormen bij hevige regenval?", opts: ["Hun verticale gangen zorgen dat regenwater sneller de bodem in kan zakken", "Ze drinken alle regen op", "Ze maken de bodem waterdicht", "Ze houden de wolken weg"], correct: 0, niveau: 3, weetje: "Een gezonde bodem vol wormengangen werkt als een grote spons en helpt wateroverlast te verminderen." },
+  { q: "Hoe noemen we een soort die alleen in een heel klein gebied op aarde van nature voorkomt?", opts: ["Endemische soort", "Invasieve soort", "Treksoort", "Pioniersoort"], correct: 0, niveau: 3, weetje: "Op eilanden zoals Madagaskar of de Galapagoseilanden leven bijzonder veel endemische dieren en planten." },
 ];
 
 function getWaterInfoFallback() {
@@ -2439,17 +2543,25 @@ function AppInner() {
       gekozenNiveau === "gemengd"
         ? ALL_QUIZ_QUESTIONS
         : ALL_QUIZ_QUESTIONS.filter((q) => q.niveau === gekozenNiveau);
-    const aantal = Math.min(10, pool.length);
-    // Eerst vragen die nog niet gesteld zijn; pas als die op zijn, beginnen we opnieuw voor dit niveau.
+    const aantal = Math.min(QUIZ_VRAGEN_PER_RONDE, pool.length);
+    // Eerst vragen die nog niet gesteld zijn; pas als die op zijn, beginnen we opnieuw voor dit niveau,
+    // maar zonder vragen uit de direct vorige ronde zodat dezelfde vraag nooit meteen terugkomt.
     let seen = loadSeen(QUIZ_SEEN_KEY);
+    const laatsteRonde = loadSeen(QUIZ_LAST_KEY);
     let picked = shuffleArray(pool.filter((q) => !seen.includes(q.q))).slice(0, aantal);
     if (picked.length < aantal) {
-      const rest = shuffleArray(pool.filter((q) => !picked.includes(q)));
-      picked = [...picked, ...rest.slice(0, aantal - picked.length)];
+      const restZonderVorige = shuffleArray(pool.filter((q) => !picked.includes(q) && !laatsteRonde.includes(q.q)));
+      picked = [...picked, ...restZonderVorige.slice(0, aantal - picked.length)];
+      if (picked.length < aantal) {
+        const rest = shuffleArray(pool.filter((q) => !picked.includes(q)));
+        picked = [...picked, ...rest.slice(0, aantal - picked.length)];
+      }
       seen = seen.filter((t) => !pool.some((q) => q.q === t));
     }
-    saveSeen(QUIZ_SEEN_KEY, [...seen, ...picked.map((q) => q.q)]);
-    const shuffled = shuffleArray(picked).map(shuffleOptions);
+    const nieuweVragen = picked.map((q) => q.q);
+    saveSeen(QUIZ_SEEN_KEY, [...seen, ...nieuweVragen]);
+    saveSeen(QUIZ_LAST_KEY, nieuweVragen);
+    const shuffled = shuffleArray(shuffleArray(picked)).map(shuffleOptions);
     setCurrentQuizQuestions(shuffled);
     setQuizIndex(0);
     setQuizScore(0);
@@ -3376,6 +3488,7 @@ function AppInner() {
           <button style={t.backLink} onClick={() => setScreen("home")}>← Menu</button>
           <div style={{ fontSize: 48, marginBottom: 16 }}>🎯</div>
           <h3 style={{ color: "#fff", marginTop: 0, fontSize: "24px" }}>Kies je niveau!</h3>
+          <div style={{ fontSize: 14, opacity: 0.85, marginTop: -8 }}>{QUIZ_VRAGEN_PER_RONDE} willekeurige vragen per ronde · {ALL_QUIZ_QUESTIONS.length} vragen</div>
           <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: 20 }}>
             <button onClick={() => startQuiz(1)} style={{ backgroundColor: "#2ecc71", color: "#fff", padding: "18px", border: "none", borderRadius: "18px", fontSize: "18px", fontWeight: "800", cursor: "pointer" }}>🟢 Makkelijk</button>
             <button onClick={() => startQuiz(2)} style={{ backgroundColor: "#f1c40f", color: "#fff", padding: "18px", border: "none", borderRadius: "18px", fontSize: "18px", fontWeight: "800", cursor: "pointer" }}>🟡 Gemiddeld</button>

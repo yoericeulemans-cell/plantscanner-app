@@ -32,11 +32,11 @@ server.listen(0, async () => {
   await klik("Start Natuur Safari"); ok(txt().includes("Kies je missiegebied") && /-missies/.test(txt()), "safari met seizoensknop");
   await klik("bos"); ok(txt().includes("Safari Missie") && txt().includes("0 Sterren"), "missie getoond");
   await klik("Andere missie"); await klik(/Menu/);
-  await klik("Start Natuur Quiz"); await klik("Makkelijk"); ok(txt().includes("Vraag 1 / 10"), "quizvraag 1");
+  await klik("Start Natuur Quiz"); await klik("Makkelijk"); ok(txt().includes("Vraag 1 / 20"), "quizvraag 1");
   const opt = [...d.querySelectorAll("button")].filter((b) => b.textContent.trim() && !/Stoppen|Lees voor/.test(b.textContent))[0];
   opt.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await wacht(150);
   ok(txt().includes("Wist je dat") && !!btn("Volgende vraag"), "weetje + volgende-knop in productiebuild");
-  await klik("Volgende vraag"); ok(txt().includes("Vraag 2 / 10"), "quizvraag 2");
+  await klik("Volgende vraag"); ok(txt().includes("Vraag 2 / 20"), "quizvraag 2");
   await klik(/Stoppen/);
   await klik("Mijn Album"); ok(txt().includes("Mijn Album") && txt().includes("0 soorten ontdekt"), "album leeg");
   await klik(/Menu/); await klik("Geschiedenis"); ok(txt().includes("Back-up opslaan") && txt().includes("Back-up laden"), "geschiedenis met back-up");
