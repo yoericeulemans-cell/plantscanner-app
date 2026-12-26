@@ -1,0 +1,40 @@
+name: Deploy NatuurScanner Klas (AI-vrij)
+
+on:
+  push:
+    branches: [klas]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-klas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Code ophalen
+        uses: actions/checkout@v4
+
+      - name: Node 22 installeren
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Controleer dat klasversie 100% AI-vrij en zonder extern netwerk is
+        run: |
+          node -e '
+            const fs = require("fs");
+            const h = fs.readFileSync("site/index.html", "utf8");
+            const verboden = ["fetch(", "XMLHttpRequest", "workers.dev", "googleapis", "plantnet", "plant.id", "ntfy.sh", "firebase", "http://", "https://"];
+            const geraakt = verboden.filter((v) => h.includes(v));
+            if (geraakt.length) { console.error("VERBODEN GEVONDEN:", geraakt); process.exit(1); }
+            console.log("OK: site/index.html is 100% AI-vrij en zonder externe URLs (" + h.length + " tekens)");
+          '
+
+      - name: Publiceer naar Cloudflare Pages (klas.natuurscanner.pages.dev)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        run: npx --yes wrangler@latest pages deploy ./site --project-name=natuurscanner --branch=klas

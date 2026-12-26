@@ -1,0 +1,25 @@
+{
+  "name": "NatuurScanner Klas (Offline)",
+  "short_name": "NatuurKlas",
+  "description": "100% AI-vrije en offline natuurquiz, safari, bingo en Belgische natuurgids voor de klas.",
+  "lang": "nl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f2418",
+  "theme_color": "#1a3c34",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
